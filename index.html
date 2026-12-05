@@ -90,9 +90,9 @@
             <div id="join-panel" role="tabpanel" aria-labelledby="tab-join" hidden>
               <form id="join-room-form" class="lobby-form">
                 <div class="field">
-                  <label for="join-case-code">Kód prípadu alebo celá pozvánka</label>
-                  <input id="join-case-code" type="text" autocomplete="off" placeholder="MED-A1B2C3 (alebo vložte pozvánku)" required />
-                  <span class="field-hint">Ak vložíte celý text pozvánky, kód aj heslo sa doplnia automaticky.</span>
+                  <label for="join-case-code">Kód prípadu alebo odkaz pozvánky</label>
+                  <input id="join-case-code" type="text" autocomplete="off" placeholder="MED-A1B2C3 alebo vložte zdieľací odkaz" required />
+                  <span class="field-hint">Stačí otvoriť zdieľací odkaz alebo ho vložiť sem — kód aj heslo sa doplnia automaticky.</span>
                 </div>
                 <div class="field">
                   <label for="join-password">Heslo miestnosti</label>
@@ -145,7 +145,7 @@
               <p class="eyebrow">Mediačný priestor</p>
               <h1 id="case-title-display"></h1>
               <div class="case-meta-line">
-                <button id="copy-invite-button" class="invite-button" type="button" title="Skopírovať pozvánku vrátane hesla">
+                <button id="copy-invite-button" class="invite-button" type="button" title="Zobraziť zdieľací odkaz na pozvánku">
                   <span id="case-code-badge" class="case-code"></span>
                   <span class="invite-sep" aria-hidden="true">·</span>
                   <span class="invite-label">Pozvať</span>
@@ -295,20 +295,57 @@
     </div>
 
     <dialog id="invite-dialog" class="modal-dialog" aria-labelledby="invite-title" aria-describedby="invite-description">
-      <form id="invite-form" class="lobby-form">
-        <h2 id="invite-title">Skopírovať pozvánku</h2>
-        <p id="invite-description">Po obnovení stránky zadajte heslo miestnosti. Pozvánka bude obsahovať aj heslo, preto ju zdieľajte iba bezpečnou cestou.</p>
-        <div class="field">
-          <label for="invite-password">Heslo miestnosti</label>
-          <input id="invite-password" type="password" autocomplete="current-password" required />
+      <div class="lobby-form">
+        <div class="invite-modal-header">
+          <div>
+            <p class="eyebrow">POZVÁNKA DO MIESTNOSTI</p>
+            <h2 id="invite-title">Zdieľať odkaz na rozhovor</h2>
+          </div>
+          <button id="invite-close-x" class="icon-button" type="button" aria-label="Zavrieť pozvánku">×</button>
         </div>
+
+        <form id="invite-form" class="lobby-form" hidden>
+          <p id="invite-verify-description">Po obnovení stránky zadajte heslo miestnosti na vygenerovanie zdieľacieho odkazu.</p>
+          <div class="field">
+            <label for="invite-password">Heslo miestnosti</label>
+            <input id="invite-password" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="modal-actions">
+            <button id="invite-cancel" class="button button-quiet" type="button">Zrušiť</button>
+            <button id="invite-verify" class="button button-primary" type="submit">Zobraziť odkaz</button>
+          </div>
+        </form>
+
+        <div id="invite-share-section" class="lobby-form" hidden>
+          <p id="invite-description">Pošlite tento odkaz druhej strane. Po otvorení si iba vyberie svoje meno a vstúpi do rozhovoru.</p>
+          <div class="field">
+            <label for="invite-link-input">Zdieľací odkaz</label>
+            <div class="share-link-row">
+              <input id="invite-link-input" class="share-link-input" type="text" readonly aria-label="Zdieľací odkaz do miestnosti" />
+              <button id="invite-copy-link" class="button button-primary" type="button">Skopírovať odkaz</button>
+            </div>
+            <span class="field-hint">Odkaz obsahuje prístupové heslo iba v lokálnej časti adresy (#) a neposiela sa na server. Zdieľajte ho iba s účastníkmi.</span>
+          </div>
+
+          <div class="share-meta-row">
+            <span>Kód: <strong id="invite-code-preview"></strong></span>
+            <span>Heslo: <strong id="invite-password-preview"></strong></span>
+          </div>
+
+          <p id="invite-copied-status" class="invite-status" role="status" aria-live="polite" hidden></p>
+          <p id="invite-local-note" class="invite-local-note" hidden>
+            Aplikácia beží v lokálnom režime tohto prehliadača — odkaz funguje okamžite na tomto zariadení (aj v novom okne/karte). Pre pripojenie z iného zariadenia je potrebné pripojiť živý Supabase server.
+          </p>
+
+          <div class="share-actions">
+            <button id="invite-native-share" class="button button-subtle" type="button" hidden>Zdieľať…</button>
+            <button id="invite-copy-details" class="button button-quiet" type="button">Skopírovať kód a heslo</button>
+            <button id="invite-done" class="button button-quiet" type="button">Hotovo</button>
+          </div>
+        </div>
+
         <p id="invite-error" class="error-message" role="alert" hidden></p>
-        <div class="modal-actions">
-          <button id="invite-cancel" class="button button-quiet" type="button">Zrušiť</button>
-          <button id="invite-verify" class="button button-primary" type="submit">Overiť heslo</button>
-          <button id="invite-copy" class="button button-primary" type="button" hidden>Skopírovať pozvánku</button>
-        </div>
-      </form>
+      </div>
     </dialog>
 
     <dialog id="agreement-dialog" class="modal-dialog" aria-labelledby="agreement-dialog-title">

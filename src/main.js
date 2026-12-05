@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from './invite-link.js';
 import { createLocalSupabaseClient } from './local-supabase.js';
 import { parseMediatorError } from './mediator-error.js';
 import './styles.css';
@@ -75,7 +76,6 @@ let currentUser;
 let currentCase;
 let currentParticipant;
 let casePassword;
-let verifiedInvitePassword;
 let inviteVersion = 0;
 let channel;
 let previewCase;
@@ -1050,19 +1050,10 @@ $('#clear-recent-button').addEventListener('click', () => {
   renderRecentCases();
 });
 
-/* Smart invite paste on Join tab */
-function parseInviteText(raw) {
-  const codeMatch = /\b(MED-[A-Fa-f0-9]{6})\b/i.exec(raw);
-  const pwMatch = /Heslo:\s*([^\r\n]+)/i.exec(raw);
-  return {
-    code: codeMatch ? codeMatch[1].toUpperCase() : '',
-    password: pwMatch ? pwMatch[1].trim() : '',
-  };
-}
-
+/* Smart invite paste on Join tab (supports shareable link or text invite) */
 $('#join-case-code').addEventListener('paste', (event) => {
   const pasted = event.clipboardData?.getData('text') || '';
-  const parsed = parseInviteText(pasted);
+  const parsed = parseInviteInput(pasted);
   if (parsed.code && (parsed.password || pasted.trim().length > 10)) {
     event.preventDefault();
     $('#join-case-code').value = parsed.code;
@@ -1141,7 +1132,8 @@ createForm.addEventListener('submit', async (event) => {
       await openCase(data.id, user);
       if (currentCase?.id === data.id) {
         casePassword = password;
-        showNotice('Miestnosť je pripravená. Kliknutím na kód hore skopírujete pozvánku pre druhú stranu.');
+        showNotice('Miestnosť je pripravená. Zdieľajte odkaz na pozvánku s druhou stranou.');
+        openInviteDialog();
       }
     } catch {
       throw new Error(
@@ -1161,24 +1153,23 @@ createForm.addEventListener('submit', async (event) => {
 
 joinForm.addEventListener('input', resetJoinPreview);
 
-joinForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
+async function verifyAndPreviewJoin(rawCodeInput, rawPasswordInput, { fromLink = false } = {}) {
   if (lobbyBusy) return;
   clearMessage(loginError);
   setLobbyBusy(true);
   resetJoinPreview();
   try {
-    const rawCode = $('#join-case-code').value.trim();
-    const extracted = parseInviteText(rawCode);
+    const rawCode = String(rawCodeInput || '').trim();
+    const extracted = parseInviteInput(rawCode);
     const code = (extracted.code || rawCode).toUpperCase();
     if (!/^MED-[A-F0-9]{6}$/.test(code)) {
       throw new Error('Zadajte platný kód prípadu vo formáte MED-A1B2C3.');
     }
     $('#join-case-code').value = code;
-    if (extracted.password && !$('#join-password').value) {
-      $('#join-password').value = extracted.password;
+    const password = rawPasswordInput || extracted.password || '';
+    if (password) {
+      $('#join-password').value = password;
     }
-    const password = $('#join-password').value;
     let user = await ensureUser();
     let { data, error } = await supabase.rpc('join_conflict_case', {
       p_case_code: code,
@@ -1191,7 +1182,14 @@ joinForm.addEventListener('submit', async (event) => {
         p_password: password,
       }));
     }
-    if (error) throw error;
+    if (error) {
+      if (fromLink && usingLocalFallback && /invalid case code/i.test(String(error.message || ''))) {
+        throw new Error(
+          'Miestnosť sa v tomto prehliadači nenašla. V lokálnom režime funguje zdieľací odkaz v rámci tohto istého prehliadača (aj v novom okne).',
+        );
+      }
+      throw error;
+    }
 
     previewCase = { data, user, code, password };
     const occupiedSet = new Set(Array.isArray(data.occupied_names) ? data.occupied_names : []);
@@ -1238,11 +1236,17 @@ joinForm.addEventListener('submit', async (event) => {
       roleButtons.append(role);
     });
     rolePicker.hidden = false;
+    rolePicker.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   } catch (error) {
     showError(loginError, error);
   } finally {
     setLobbyBusy(false);
   }
+}
+
+joinForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  void verifyAndPreviewJoin($('#join-case-code').value, $('#join-password').value);
 });
 
 $('#join-pin-cancel').addEventListener('click', () => {
@@ -1513,53 +1517,107 @@ async function writeClipboardText(text) {
   }
 }
 
-async function copyInvite(password) {
+function currentShareUrl(password) {
+  if (!currentCase) return '';
+  return buildInviteUrl(window.location.origin, window.location.pathname, currentCase.case_code, password);
+}
+
+function showInviteStatus(message) {
+  const statusEl = $('#invite-copied-status');
+  statusEl.textContent = message;
+  statusEl.hidden = false;
+}
+
+function renderShareLinkView(password) {
   if (!currentCase) return;
-  const { case_code: code } = currentCase;
-  const version = caseVersion;
-  const dialogVersion = inviteVersion;
-  clearMessage(chatError);
-  try {
-    const url = `${window.location.origin}${window.location.pathname}?case=${encodeURIComponent(code)}`;
-    const inviteText = `Pozvánka do mediačného prípadu\nOdkaz: ${url}\nKód prípadu: ${code}\nHeslo: ${password}`;
-    const copied = await writeClipboardText(inviteText);
-    if (version !== caseVersion || dialogVersion !== inviteVersion) return;
-    casePassword = password;
-    if (inviteDialog.open) inviteDialog.close();
-    if (copied) {
-      showNotice('Pozvánka bola skopírovaná. Obsahuje heslo, preto ju zdieľajte iba bezpečnou cestou.');
-    } else {
-      showNotice(`Zdieľajte kód ${code} a heslo „${password}“ bezpečnou cestou.`);
-    }
-  } catch (error) {
-    if (version === caseVersion && dialogVersion === inviteVersion) {
-      showError(inviteDialog.open ? $('#invite-error') : chatError, error);
-    }
+  casePassword = password;
+  const shareUrl = currentShareUrl(password);
+  $('#invite-form').hidden = true;
+  $('#invite-share-section').hidden = false;
+  $('#invite-link-input').value = shareUrl;
+  $('#invite-code-preview').textContent = currentCase.case_code;
+  $('#invite-password-preview').textContent = password;
+  $('#invite-native-share').hidden = typeof navigator.share !== 'function';
+  $('#invite-local-note').hidden = !usingLocalFallback;
+  clearMessage($('#invite-error'));
+  clearMessage($('#invite-copied-status'));
+  $('#invite-copy-link').focus();
+}
+
+function openInviteDialog() {
+  if (!currentCase) return;
+  inviteVersion += 1;
+  clearMessage($('#invite-error'));
+  clearMessage($('#invite-copied-status'));
+  if (casePassword) {
+    renderShareLinkView(casePassword);
+  } else {
+    $('#invite-form').reset();
+    $('#invite-password').disabled = false;
+    $('#invite-verify').disabled = false;
+    $('#invite-form').hidden = false;
+    $('#invite-share-section').hidden = true;
   }
+  if (!inviteDialog.open) inviteDialog.showModal();
+  if (!casePassword) $('#invite-password').focus();
 }
 
 $('#copy-invite-button').addEventListener('click', () => {
-  if (!currentCase) return;
-  if (casePassword) {
-    void copyInvite(casePassword);
-    return;
+  openInviteDialog();
+});
+
+$('#invite-link-input').addEventListener('click', (event) => {
+  event.currentTarget.select();
+});
+
+$('#invite-copy-link').addEventListener('click', async () => {
+  if (!currentCase || !casePassword) return;
+  const url = currentShareUrl(casePassword);
+  const copied = await writeClipboardText(url);
+  if (copied) {
+    showInviteStatus('Zdieľací odkaz bol skopírovaný do schránky.');
+    showNotice('Zdieľací odkaz na pozvánku bol skopírovaný.');
+  } else {
+    $('#invite-link-input').select();
+    showInviteStatus('Označili sme odkaz vyššie — skopírujte ho pomocou Ctrl+C / Cmd+C.');
   }
-  $('#invite-form').reset();
-  $('#invite-password').disabled = false;
-  $('#invite-verify').disabled = false;
-  $('#invite-verify').hidden = false;
-  $('#invite-copy').hidden = true;
-  clearMessage($('#invite-error'));
-  inviteVersion += 1;
-  inviteDialog.showModal();
-  $('#invite-password').focus();
+});
+
+$('#invite-copy-details').addEventListener('click', async () => {
+  if (!currentCase || !casePassword) return;
+  const url = currentShareUrl(casePassword);
+  const inviteText = `Pozvánka do mediačného prípadu „${currentCase.title}“\nZdieľací odkaz: ${url}\nKód prípadu: ${currentCase.case_code}\nHeslo: ${casePassword}`;
+  const copied = await writeClipboardText(inviteText);
+  if (copied) {
+    showInviteStatus('Text pozvánky s odkazom, kódom a heslom bol skopírovaný.');
+    showNotice('Pozvánka s kódom a heslom bola skopírovaná.');
+  } else {
+    showInviteStatus(`Kód: ${currentCase.case_code} · Heslo: ${casePassword}`);
+  }
+});
+
+$('#invite-native-share').addEventListener('click', async () => {
+  if (!currentCase || !casePassword || typeof navigator.share !== 'function') return;
+  const url = currentShareUrl(casePassword);
+  try {
+    await navigator.share({
+      title: `Pozvánka: ${currentCase.title}`,
+      text: `Pridaj sa do mediačného rozhovoru „${currentCase.title}“ cez tento odkaz:`,
+      url,
+    });
+    showInviteStatus('Odkaz bol odoslaný na zdieľanie.');
+  } catch (error) {
+    if (error?.name !== 'AbortError') {
+      showError($('#invite-error'), error);
+    }
+  }
 });
 
 $('#invite-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!currentCase) return;
   const button = $('#invite-verify');
-  if (button.hidden || button.disabled) return;
+  if (button.disabled) return;
   const password = $('#invite-password').value;
   const caseId = currentCase.id;
   const version = caseVersion;
@@ -1575,12 +1633,8 @@ $('#invite-form').addEventListener('submit', async (event) => {
     if (error) throw error;
     if (!data || data.id !== caseId) throw new Error('Prípad sa nepodarilo overiť.');
     if (version !== caseVersion || dialogVersion !== inviteVersion || !inviteDialog.open) return;
-    verifiedInvitePassword = password;
     $('#invite-password').value = '';
-    $('#invite-password').disabled = true;
-    button.hidden = true;
-    $('#invite-copy').hidden = false;
-    $('#invite-copy').focus();
+    renderShareLinkView(password);
   } catch (error) {
     if (version === caseVersion && dialogVersion === inviteVersion && inviteDialog.open) {
       showError($('#invite-error'), error);
@@ -1588,18 +1642,16 @@ $('#invite-form').addEventListener('submit', async (event) => {
   } finally {
     if (dialogVersion === inviteVersion) {
       button.disabled = false;
-      if (!verifiedInvitePassword) $('#invite-password').disabled = false;
+      if (!casePassword) $('#invite-password').disabled = false;
     }
   }
 });
 
-$('#invite-copy').addEventListener('click', () => {
-  if (verifiedInvitePassword) void copyInvite(verifiedInvitePassword);
-});
 $('#invite-cancel').addEventListener('click', () => inviteDialog.close());
+$('#invite-done').addEventListener('click', () => inviteDialog.close());
+$('#invite-close-x').addEventListener('click', () => inviteDialog.close());
 inviteDialog.addEventListener('close', () => {
   inviteVersion += 1;
-  verifiedInvitePassword = undefined;
   $('#invite-password').value = '';
 });
 
@@ -1998,12 +2050,37 @@ $('#logout-button').addEventListener('click', () => {
 
 bindAuthStateListener();
 
-const invitedCase = new URLSearchParams(window.location.search).get('case');
-if (invitedCase !== null) {
+async function applyIncomingInvite(invite) {
+  if (!invite) return;
+  try {
+    window.history.replaceState(null, '', window.location.pathname);
+  } catch {
+    // Ignore history API restrictions inside sandboxed iframes.
+  }
+  if (currentCase) {
+    await closeCase();
+  }
   switchTab('join');
-  $('#join-case-code').value = invitedCase;
-  $('#join-password').focus();
+  $('#join-case-code').value = invite.code;
+  $('#join-password').value = invite.password || '';
+  if (invite.code && invite.password) {
+    await verifyAndPreviewJoin(invite.code, invite.password, { fromLink: true });
+  } else {
+    $('#join-password').focus();
+  }
 }
+
+const initialInvite = parseInviteFromLocation(window.location);
+if (initialInvite) {
+  void applyIncomingInvite(initialInvite);
+}
+
+window.addEventListener('hashchange', () => {
+  const hashInvite = parseInviteFromLocation(window.location);
+  if (hashInvite) {
+    void applyIncomingInvite(hashInvite);
+  }
+});
 
 const storedCase = safeStorageGet(sessionStorage, sessionCaseKey);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -2021,7 +2098,7 @@ if (storedCase) {
   }
 }
 
-if (savedCaseId && invitedCase === null) {
+if (savedCaseId && !initialInvite) {
   setLobbyBusy(true);
   void (async () => {
     try {

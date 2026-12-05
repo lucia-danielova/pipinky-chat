@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from '../src/invite-link.js';
+import { createLocalSupabaseClient } from '../src/local-supabase.js';
+
+test('buildInviteUrl puts code and encoded password in hash fragment only', () => {
+  const url = buildInviteUrl('https://mediacia.example', '/app/', 'med-a1b2c3', 'most#24&a=b č');
+  const parsed = new URL(url);
+  assert.equal(parsed.origin, 'https://mediacia.example');
+  assert.equal(parsed.pathname, '/app/');
+  assert.equal(parsed.search, '');
+  assert.ok(parsed.hash.startsWith('#invite=MED-A1B2C3&p='));
+
+  const decoded = parseInviteFromLocation(parsed);
+  assert.deepEqual(decoded, {
+    code: 'MED-A1B2C3',
+    password: 'most#24&a=b č',
+    source: 'hash',
+  });
+});
+
+test('parseInviteFromLocation supports legacy ?case= links', () => {
+  const decoded = parseInviteFromLocation({ search: '?case=med-deadbe', hash: '' });
+  assert.deepEqual(decoded, {
+    code: 'MED-DEADBE',
+    password: '',
+    source: 'query',
+  });
+});
+
+test('parseInviteInput extracts code and password from pasted shareable URL or multi-line text', () => {
+  const shareUrl = buildInviteUrl('https://mediacia.example', '/', 'MED-1234AB', 'pokoj-99');
+  assert.deepEqual(parseInviteInput(shareUrl), {
+    code: 'MED-1234AB',
+    password: 'pokoj-99',
+  });
+
+  const textInvite = `Pozvánka do mediačného prípadu\nOdkaz: ${shareUrl}\nKód prípadu: MED-1234AB\nHeslo: pokoj-99`;
+  assert.deepEqual(parseInviteInput(textInvite), {
+    code: 'MED-1234AB',
+    password: 'pokoj-99',
+  });
+
+  const manualText = 'Kód prípadu: MED-FFEEDD\nHeslo: svetlo-42';
+  assert.deepEqual(parseInviteInput(manualText), {
+    code: 'MED-FFEEDD',
+    password: 'svetlo-42',
+  });
+});
+
+test('end-to-end: create new chat, generate shareable link, join via link, and exchange messages', async () => {
+  const sharedStorage = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (sharedStorage.has(k) ? sharedStorage.get(k) : null),
+    setItem: (k, v) => sharedStorage.set(k, String(v)),
+    removeItem: (k) => sharedStorage.delete(k),
+  };
+
+  // Session 1: Creator (Anna) creates a new chat
+  const sessionA = new Map();
+  globalThis.sessionStorage = {
+    getItem: (k) => (sessionA.has(k) ? sessionA.get(k) : null),
+    setItem: (k, v) => sessionA.set(k, String(v)),
+    removeItem: (k) => sessionA.delete(k),
+  };
+  const clientA = createLocalSupabaseClient();
+  const authA = await clientA.auth.signInAnonymously({ options: { data: { display_name: 'Anna' } } });
+  assert.equal(authA.error, null);
+
+  const roomPassword = 'most-47';
+  const created = await clientA.rpc('create_conflict_case', {
+    p_title: 'Dohoda o domácich povinnostiach',
+    p_password: roomPassword,
+    p_participants: ['Anna', 'Boris'],
+    p_creator_name: 'Anna',
+  });
+  assert.equal(created.error, null);
+  assert.match(created.data.case_code, /^MED-[A-F0-9]{6}$/);
+
+  // Generate shareable invite link
+  const shareUrl = buildInviteUrl('http://127.0.0.1:3000', '/', created.data.case_code, roomPassword);
+  const parsedUrl = new URL(shareUrl);
+  assert.equal(parsedUrl.search, '');
+  assert.ok(parsedUrl.hash.includes('invite=MED-'));
+
+  // Anna posts first message
+  const msgA = await clientA.from('chat_messages').insert({
+    case_id: created.data.id,
+    sender_id: authA.data.user.id,
+    sender_name: 'Anna',
+    message: 'Chcela by som sa pokojne dohodnúť na upratovaní cez týždeň.',
+  });
+  assert.equal(msgA.error, null);
+
+  // Session 2: Recipient (Boris) opens the shareable invite link
+  const sessionB = new Map();
+  globalThis.sessionStorage = {
+    getItem: (k) => (sessionB.has(k) ? sessionB.get(k) : null),
+    setItem: (k, v) => sessionB.set(k, String(v)),
+    removeItem: (k) => sessionB.delete(k),
+  };
+  const clientB = createLocalSupabaseClient();
+  const authB = await clientB.auth.signInAnonymously();
+  assert.equal(authB.error, null);
+
+  const incomingInvite = parseInviteFromLocation(parsedUrl);
+  assert.ok(incomingInvite);
+  assert.equal(incomingInvite.code, created.data.case_code);
+  assert.equal(incomingInvite.password, roomPassword);
+
+  // Step 1: auto-verify via invite link
+  const preview = await clientB.rpc('join_conflict_case', {
+    p_case_code: incomingInvite.code,
+    p_password: incomingInvite.password,
+  });
+  assert.equal(preview.error, null);
+  assert.equal(preview.data.title, 'Dohoda o domácich povinnostiach');
+  assert.deepEqual(preview.data.participants, ['Anna', 'Boris']);
+  assert.deepEqual(preview.data.occupied_names, ['Anna']);
+
+  // Step 2: Boris picks his name and enters
+  const joined = await clientB.rpc('join_conflict_case', {
+    p_case_code: incomingInvite.code,
+    p_password: incomingInvite.password,
+    p_participant_name: 'Boris',
+  });
+  assert.equal(joined.error, null);
+
+  // Boris reads Anna's message and replies
+  const history = await clientB
+    .from('chat_messages')
+    .select('sender_name, message')
+    .eq('case_id', created.data.id)
+    .order('created_at', { ascending: true });
+  assert.equal(history.error, null);
+  assert.equal(history.data.length, 1);
+  assert.equal(history.data[0].sender_name, 'Anna');
+
+  const msgB = await clientB.from('chat_messages').insert({
+    case_id: created.data.id,
+    sender_id: authB.data.user.id,
+    sender_name: 'Boris',
+    message: 'Súhlasím, navrhujem rozdeliť si dni tak, aby to vyhovovalo obom.',
+  });
+  assert.equal(msgB.error, null);
+
+  const updatedHistory = await clientB
+    .from('chat_messages')
+    .select('sender_name, message')
+    .eq('case_id', created.data.id)
+    .order('created_at', { ascending: true });
+  assert.equal(updatedHistory.data.length, 2);
+  assert.equal(updatedHistory.data[1].sender_name, 'Boris');
+});
