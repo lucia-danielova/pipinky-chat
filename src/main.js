@@ -8,9 +8,34 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
 const hasSupabaseConfig = Boolean(
   supabaseUrl && supabaseAnonKey && supabaseAnonKey !== 'replace-with-supabase-publishable-key',
 );
-const supabase = hasSupabaseConfig
+let usingLocalFallback = !hasSupabaseConfig;
+let supabase = hasSupabaseConfig
   ? createClient(supabaseUrl, supabaseAnonKey)
   : createLocalSupabaseClient();
+
+function isNetworkFetchError(error) {
+  if (!error) return false;
+  const name = String(error.name || '');
+  const msg = String(error.message || '');
+  return (
+    name === 'AuthRetryableFetchError' ||
+    /failed to fetch|networkerror|load failed|fetch failed|err_name_not_resolved/i.test(msg)
+  );
+}
+
+function bindAuthStateListener() {
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (!session && currentCase) void closeCase().catch((error) => showError(loginError, error));
+  });
+}
+
+function switchToLocalFallback() {
+  if (usingLocalFallback) return false;
+  usingLocalFallback = true;
+  supabase = createLocalSupabaseClient();
+  bindAuthStateListener();
+  return true;
+}
 
 const $ = (selector) => document.querySelector(selector);
 const loginView = $('#login-view');
@@ -95,6 +120,11 @@ const errorMessages = new Map([
 ]);
 
 function showError(element, error) {
+  if (isNetworkFetchError(error)) {
+    element.textContent = 'Nepodarilo sa pripojiť k serveru. Skontrolujte pripojenie alebo skúste znova.';
+    element.hidden = false;
+    return;
+  }
   element.textContent =
     errorMessages.get(error?.message) || error?.message || 'Operáciu sa nepodarilo dokončiť. Skúste to znova.';
   element.hidden = false;
@@ -298,15 +328,22 @@ function setLobbyBusy(busy) {
 }
 
 async function ensureUser(name = '') {
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw sessionError;
-  if (sessionData.session?.user) return sessionData.session.user;
-  const { data, error } = await supabase.auth.signInAnonymously({
-    options: { data: { display_name: name || 'Účastník' } },
-  });
-  if (error) throw error;
-  if (!data.user) throw new Error('Nepodarilo sa vytvoriť reláciu.');
-  return data.user;
+  try {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (sessionData.session?.user) return sessionData.session.user;
+    const { data, error } = await supabase.auth.signInAnonymously({
+      options: { data: { display_name: name || 'Účastník' } },
+    });
+    if (error) throw error;
+    if (!data.user) throw new Error('Nepodarilo sa vytvoriť reláciu.');
+    return data.user;
+  } catch (error) {
+    if (isNetworkFetchError(error) && switchToLocalFallback()) {
+      return ensureUser(name);
+    }
+    throw error;
+  }
 }
 
 async function stopListening() {
@@ -1086,7 +1123,7 @@ createForm.addEventListener('submit', async (event) => {
     if (creatorPin && (creatorPin.length < 4 || creatorPin.length > 12)) {
       throw new Error('Osobný PIN musí mať 4 až 12 znakov.');
     }
-    const user = await ensureUser(names[0]);
+    let user = await ensureUser(names[0]);
     const rpcPayload = {
       p_title: title,
       p_password: password,
@@ -1094,7 +1131,11 @@ createForm.addEventListener('submit', async (event) => {
       p_creator_name: names[0],
       ...(creatorPin ? { p_creator_pin: creatorPin } : {}),
     };
-    const { data, error } = await supabase.rpc('create_conflict_case', rpcPayload);
+    let { data, error } = await supabase.rpc('create_conflict_case', rpcPayload);
+    if (error && isNetworkFetchError(error) && switchToLocalFallback()) {
+      user = await ensureUser(names[0]);
+      ({ data, error } = await supabase.rpc('create_conflict_case', rpcPayload));
+    }
     if (error) throw error;
     try {
       await openCase(data.id, user);
@@ -1138,11 +1179,18 @@ joinForm.addEventListener('submit', async (event) => {
       $('#join-password').value = extracted.password;
     }
     const password = $('#join-password').value;
-    const user = await ensureUser();
-    const { data, error } = await supabase.rpc('join_conflict_case', {
+    let user = await ensureUser();
+    let { data, error } = await supabase.rpc('join_conflict_case', {
       p_case_code: code,
       p_password: password,
     });
+    if (error && isNetworkFetchError(error) && switchToLocalFallback()) {
+      user = await ensureUser();
+      ({ data, error } = await supabase.rpc('join_conflict_case', {
+        p_case_code: code,
+        p_password: password,
+      }));
+    }
     if (error) throw error;
 
     previewCase = { data, user, code, password };
@@ -1948,9 +1996,7 @@ $('#logout-button').addEventListener('click', () => {
   void closeCase().catch((error) => showError(loginError, error));
 });
 
-supabase.auth.onAuthStateChange((_event, session) => {
-  if (!session && currentCase) void closeCase().catch((error) => showError(loginError, error));
-});
+bindAuthStateListener();
 
 const invitedCase = new URLSearchParams(window.location.search).get('case');
 if (invitedCase !== null) {
@@ -1979,7 +2025,10 @@ if (savedCaseId && invitedCase === null) {
   setLobbyBusy(true);
   void (async () => {
     try {
-      const { data, error } = await supabase.auth.getSession();
+      let { data, error } = await supabase.auth.getSession();
+      if (error && isNetworkFetchError(error) && switchToLocalFallback()) {
+        ({ data, error } = await supabase.auth.getSession());
+      }
       if (error) throw error;
       if (!data.session?.user) {
         safeStorageRemove(sessionStorage, sessionCaseKey);
