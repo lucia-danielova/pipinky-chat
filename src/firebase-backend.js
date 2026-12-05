@@ -442,6 +442,14 @@ export function createFirebaseClient() {
             error: buildError('Prehliadač zablokoval prihlasovacie okno Google. Kliknite na tlačidlo „Prihlásiť sa cez Google“.'),
           };
         }
+        if (error?.code === 'auth/unauthorized-domain') {
+          return {
+            data: { user: null, session: null },
+            error: buildError(
+              `Doména ${window.location.hostname} zatiaľ nie je povolená vo Firebase Console (Authentication → Settings → Authorized domains).`,
+            ),
+          };
+        }
         return { data: { user: null, session: null }, error: buildError(error?.message || 'Prihlásenie cez Google zlyhalo.') };
       }
     },
