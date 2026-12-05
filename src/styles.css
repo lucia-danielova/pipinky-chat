@@ -536,6 +536,8 @@ input::placeholder, textarea::placeholder { color: #758399; }
 .auth-user-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .auth-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #34d399; }
 .auth-user-label { color: #e2e8f0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.optional-tag { color: var(--muted); font-weight: 400; font-size: 12px; }
+.advanced-body { display: grid; gap: 14px; margin-top: 14px; }
 @media (max-width: 520px) {
   .share-link-row { flex-direction: column; }
   .share-actions { justify-content: stretch; }

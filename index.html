@@ -52,7 +52,7 @@
 
             <div class="lobby-heading">
               <h2>Začnite rozhovor</h2>
-              <p>Vytvorte novú miestnosť alebo vložte odkaz či kód z pozvánky.</p>
+              <p>Stačí jedno kliknutie — vytvoríme miestnosť aj zdieľací odkaz bez pamätania hesiel.</p>
             </div>
 
             <div class="lobby-tabs" role="tablist" aria-label="Spôsob vstupu">
@@ -63,64 +63,72 @@
             <div id="create-panel" role="tabpanel" aria-labelledby="tab-create">
               <form id="create-room-form" class="lobby-form">
                 <div class="field">
-                  <label for="create-title">O čom sa chcete rozprávať?</label>
-                  <input id="create-title" type="text" minlength="2" maxlength="100" placeholder="Napr. Dohoda o spoločnom bývaní" required />
+                  <label for="create-title">O čom sa chcete rozprávať? <span class="optional-tag">(voliteľné)</span></label>
+                  <input id="create-title" type="text" maxlength="100" placeholder="Napr. Dohoda o bývaní — alebo nechajte prázdne" />
                 </div>
 
-                <fieldset class="participants-fieldset">
-                  <div class="fieldset-header">
-                    <legend>Účastníci</legend>
-                    <button id="add-participant-button" class="text-link" type="button">+ Pridať ďalšieho</button>
-                  </div>
-                  <div id="participants-inputs" class="participants-inputs"></div>
-                  <p class="field-hint">Prvé meno patrí vám. Mená musia byť jedinečné (2 až 8 účastníkov).</p>
-                </fieldset>
+                <button id="create-button" class="button button-primary full-width" type="submit">Vytvoriť rozhovor a získať odkaz <span aria-hidden="true">→</span></button>
 
-                <div class="field">
-                  <div class="label-row">
-                    <label for="create-password">Heslo miestnosti</label>
-                    <button id="regenerate-password" class="text-link" type="button">Vygenerovať iné</button>
-                  </div>
-                  <div class="input-with-action">
-                    <input id="create-password" type="text" autocomplete="new-password" placeholder="Heslo pre všetkých účastníkov" required />
-                    <button id="toggle-create-password" class="input-action" type="button" aria-label="Skryť alebo zobraziť heslo">Skryť</button>
-                  </div>
-                  <span class="field-hint">Pripravené heslo môžete hneď použiť alebo si zadať vlastné.</span>
-                </div>
+                <details id="create-advanced" class="pin-disclosure">
+                  <summary>Upraviť mená účastníkov alebo heslo (voliteľné)</summary>
+                  <div class="advanced-body">
+                    <fieldset class="participants-fieldset">
+                      <div class="fieldset-header">
+                        <legend>Mená účastníkov</legend>
+                        <button id="add-participant-button" class="text-link" type="button">+ Pridať ďalšieho</button>
+                      </div>
+                      <div id="participants-inputs" class="participants-inputs"></div>
+                      <p class="field-hint">Prvé meno je vaše. Ak nič nezmeníte, doplníme ich automaticky.</p>
+                    </fieldset>
 
-                <details class="pin-disclosure">
-                  <summary>Chrániť moje meno osobným PIN kódom (voliteľné)</summary>
-                  <div class="field pin-field">
-                    <label for="create-pin">Osobný PIN (4–12 znakov)</label>
-                    <input id="create-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Napr. 2580" />
-                    <span class="field-hint">Zabráni tomu, aby niekto s heslom miestnosti vstúpil pod vaším menom.</span>
+                    <div class="field">
+                      <div class="label-row">
+                        <label for="create-password">Vlastné heslo (generuje sa automaticky)</label>
+                        <button id="regenerate-password" class="text-link" type="button">Iné heslo</button>
+                      </div>
+                      <div class="input-with-action">
+                        <input id="create-password" type="text" autocomplete="new-password" placeholder="Generuje sa automaticky" />
+                        <button id="toggle-create-password" class="input-action" type="button" aria-label="Skryť alebo zobraziť heslo">Skryť</button>
+                      </div>
+                    </div>
+
+                    <div class="field">
+                      <label for="create-pin">Osobný PIN na ochranu vášho mena (4–12 znakov)</label>
+                      <input id="create-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Nechajte prázdne pre vstup bez PIN" />
+                    </div>
                   </div>
                 </details>
-
-                <button id="create-button" class="button button-primary full-width" type="submit">Vytvoriť miestnosť <span aria-hidden="true">→</span></button>
               </form>
             </div>
 
             <div id="join-panel" role="tabpanel" aria-labelledby="tab-join" hidden>
               <form id="join-room-form" class="lobby-form">
                 <div class="field">
-                  <label for="join-case-code">Kód prípadu alebo odkaz pozvánky</label>
-                  <input id="join-case-code" type="text" autocomplete="off" placeholder="MED-A1B2C3 alebo vložte zdieľací odkaz" required />
-                  <span class="field-hint">Stačí otvoriť zdieľací odkaz alebo ho vložiť sem — kód aj heslo sa doplnia automaticky.</span>
+                  <label for="join-case-code">Vložte zdieľací odkaz</label>
+                  <input id="join-case-code" type="text" autocomplete="off" placeholder="Vložte odkaz pozvánky (alebo kód MED-…)" required />
+                  <span class="field-hint">Po vložení odkazu sa miestnosť otvorí automaticky bez zadávania hesla.</span>
                 </div>
-                <div class="field">
-                  <label for="join-password">Heslo miestnosti</label>
-                  <div class="input-with-action">
-                    <input id="join-password" type="password" autocomplete="current-password" placeholder="Zadajte heslo miestnosti" required />
-                    <button id="toggle-join-password" class="input-action" type="button" aria-label="Zobraziť alebo skryť heslo">Zobraziť</button>
+
+                <details id="join-manual-details" class="pin-disclosure">
+                  <summary>Mám iba kód a heslo</summary>
+                  <div class="advanced-body">
+                    <div class="field">
+                      <label for="join-password">Heslo miestnosti</label>
+                      <div class="input-with-action">
+                        <input id="join-password" type="password" autocomplete="current-password" placeholder="Zadajte heslo miestnosti" />
+                        <button id="toggle-join-password" class="input-action" type="button" aria-label="Zobraziť alebo skryť heslo">Zobraziť</button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <button id="join-button" class="button button-primary full-width" type="submit">Overiť miestnosť <span aria-hidden="true">→</span></button>
+                </details>
+
+                <button id="join-button" class="button button-primary full-width" type="submit">Otvoriť miestnosť <span aria-hidden="true">→</span></button>
               </form>
 
               <div id="join-role-picker" class="role-picker" aria-live="polite" hidden>
-                <p class="eyebrow">Krok 2 · Vyberte svoje meno</p>
+                <p class="eyebrow">Vyberte svoje meno</p>
                 <h3 id="join-case-heading">Kto vstupuje do rozhovoru?</h3>
+                <p class="field-hint">Kliknutím na svoje meno vstúpite ihneď do chatu.</p>
                 <div id="join-role-buttons" class="role-buttons"></div>
 
                 <form id="join-pin-form" class="pin-confirm-box" hidden>
@@ -331,19 +339,12 @@
         </form>
 
         <div id="invite-share-section" class="lobby-form" hidden>
-          <p id="invite-description">Pošlite tento odkaz druhej strane. Po otvorení si iba vyberie svoje meno a vstúpi do rozhovoru.</p>
+          <p id="invite-description">Pošlite tento odkaz druhej strane — heslo si nikto nemusí pamätať, všetko je priamo v odkaze.</p>
           <div class="field">
-            <label for="invite-link-input">Zdieľací odkaz</label>
             <div class="share-link-row">
               <input id="invite-link-input" class="share-link-input" type="text" readonly aria-label="Zdieľací odkaz do miestnosti" />
               <button id="invite-copy-link" class="button button-primary" type="button">Skopírovať odkaz</button>
             </div>
-            <span class="field-hint">Odkaz obsahuje prístupové heslo iba v lokálnej časti adresy (#) a neposiela sa na server. Zdieľajte ho iba s účastníkmi.</span>
-          </div>
-
-          <div class="share-meta-row">
-            <span>Kód: <strong id="invite-code-preview"></strong></span>
-            <span>Heslo: <strong id="invite-password-preview"></strong></span>
           </div>
 
           <p id="invite-copied-status" class="invite-status" role="status" aria-live="polite" hidden></p>
@@ -351,10 +352,20 @@
             Aplikácia beží v lokálnom režime tohto prehliadača — odkaz funguje okamžite na tomto zariadení.
           </p>
 
+          <details class="pin-disclosure">
+            <summary>Zobraziť kód a heslo manuálne</summary>
+            <div class="advanced-body">
+              <div class="share-meta-row">
+                <span>Kód: <strong id="invite-code-preview"></strong></span>
+                <span>Heslo: <strong id="invite-password-preview"></strong></span>
+              </div>
+              <button id="invite-copy-details" class="button button-quiet full-width" type="button">Skopírovať kód a heslo</button>
+            </div>
+          </details>
+
           <div class="share-actions">
             <button id="invite-native-share" class="button button-subtle" type="button" hidden>Zdieľať…</button>
-            <button id="invite-copy-details" class="button button-quiet" type="button">Skopírovať kód a heslo</button>
-            <button id="invite-done" class="button button-quiet" type="button">Hotovo</button>
+            <button id="invite-done" class="button button-quiet" type="button">Prejsť do chatu</button>
           </div>
         </div>
 

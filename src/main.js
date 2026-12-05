@@ -16,15 +16,26 @@ function switchToLocalFallback() {
 
 let pendingInviteFromLink = null;
 
+function defaultCreatorName(user = currentUser) {
+  const raw = user?.user_metadata?.display_name || user?.email?.split('@')[0] || '';
+  const firstWord = String(raw).trim().split(/\s+/)[0] || '';
+  return firstWord.slice(0, 40) || 'Ja';
+}
+
 function updateAuthBar(user) {
   const signedOutRow = $('#auth-signed-out');
   const signedInRow = $('#auth-signed-in');
   const userLabel = $('#auth-user-label');
   if (!signedOutRow || !signedInRow || !userLabel) return;
   if (user) {
+    currentUser = user;
     signedOutRow.hidden = true;
     signedInRow.hidden = false;
     userLabel.textContent = user.email || user.user_metadata?.display_name || 'Prihlásený Google účet';
+    const firstInput = participantsInputs?.querySelector('input');
+    if (firstInput && (!firstInput.value.trim() || firstInput.value.trim() === 'Ja')) {
+      firstInput.value = defaultCreatorName(user);
+    }
   } else {
     signedOutRow.hidden = false;
     signedInRow.hidden = true;
@@ -209,17 +220,24 @@ function loadRecentCases() {
   }
 }
 
-function saveRecentCase(caseData, participantName) {
+function saveRecentCase(caseData, participantName, password = '') {
+  const existing = loadRecentCases().find((item) => item.id === caseData.id);
+  const rememberedPassword = password || casePassword || existing?.password || '';
   const list = loadRecentCases().filter((item) => item.id !== caseData.id);
   list.unshift({
     id: caseData.id,
     case_code: caseData.case_code,
     title: caseData.title,
     participantName,
+    ...(rememberedPassword ? { password: rememberedPassword } : {}),
     updatedAt: Date.now(),
   });
-  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 4)));
+  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 6)));
   renderRecentCases();
+}
+
+function getRememberedCasePassword(caseId) {
+  return loadRecentCases().find((item) => item.id === caseId)?.password || '';
 }
 
 function removeRecentCase(caseId) {
@@ -267,6 +285,7 @@ async function resumeRecentCase(item) {
     if (data.session?.user) {
       try {
         await openCase(item.id, data.session.user);
+        if (item.password) casePassword = item.password;
         return;
       } catch (openError) {
         if (!(openError instanceof CaseUnavailableError)) throw openError;
@@ -274,7 +293,13 @@ async function resumeRecentCase(item) {
     }
     switchTab('join');
     $('#join-case-code').value = item.case_code;
-    $('#join-password').value = '';
+    $('#join-password').value = item.password || '';
+    if (item.password) {
+      setLobbyBusy(false);
+      await verifyAndPreviewJoin(item.case_code, item.password, { fromLink: true });
+      return;
+    }
+    $('#join-manual-details').open = true;
     $('#join-password').focus();
     showError(loginError, new Error(`Pre opätovný vstup do ${item.case_code} zadajte heslo miestnosti.`));
   } catch (error) {
@@ -325,10 +350,9 @@ function renderParticipantInputs(existingValues = null) {
     const input = document.createElement('input');
     input.id = label.htmlFor;
     input.autocomplete = 'off';
-    input.maxLength = 100;
-    input.placeholder = index === 0 ? 'Napr. Anna' : index === 1 ? 'Napr. Boris' : 'Meno účastníka';
-    input.required = true;
-    input.value = values[index] || '';
+    input.maxLength = 60;
+    input.placeholder = index === 0 ? defaultCreatorName() : index === 1 ? 'Druhá strana' : `Účastník ${index + 1}`;
+    input.value = values[index] ?? (index === 0 ? defaultCreatorName() : index === 1 ? 'Druhá strana' : '');
     field.append(head, input);
     participantsInputs.append(field);
   }
@@ -838,6 +862,10 @@ async function openCase(caseId, user) {
   if (version !== caseVersion) return;
   currentUser = user;
   currentParticipant = memberResponse.data.participant_name;
+  if (!casePassword) {
+    const remembered = getRememberedCasePassword(caseId);
+    if (remembered) casePassword = remembered;
+  }
   messages.clear();
   agreements.clear();
   onlineParticipants.clear();
@@ -1103,20 +1131,21 @@ $('#clear-recent-button').addEventListener('click', () => {
   renderRecentCases();
 });
 
-/* Smart invite paste on Join tab (supports shareable link or text invite) */
+/* Smart invite paste on Join tab (auto-verifies shareable links immediately) */
 $('#join-case-code').addEventListener('paste', (event) => {
   const pasted = event.clipboardData?.getData('text') || '';
   const parsed = parseInviteInput(pasted);
   if (parsed.code && (parsed.password || pasted.trim().length > 10)) {
     event.preventDefault();
     $('#join-case-code').value = parsed.code;
+    resetJoinPreview();
     if (parsed.password) {
       $('#join-password').value = parsed.password;
-      $('#join-button').focus();
+      void verifyAndPreviewJoin(parsed.code, parsed.password, { fromLink: true });
     } else {
+      $('#join-manual-details').open = true;
       $('#join-password').focus();
     }
-    resetJoinPreview();
   }
 });
 
@@ -1154,12 +1183,22 @@ createForm.addEventListener('submit', async (event) => {
   clearMessage(loginError);
   setLobbyBusy(true);
   try {
-    const names = [...participantsInputs.querySelectorAll('input')].map((input) => input.value.trim());
-    const title = $('#create-title').value.trim();
-    const password = $('#create-password').value;
+    let user = await ensureUser();
+    const rawInputs = [...participantsInputs.querySelectorAll('input')].map((input) => input.value.trim());
+    const fallbackFirst = defaultCreatorName(user);
+    const names = rawInputs.map((name, index) => {
+      if (name) return name;
+      if (index === 0) return fallbackFirst;
+      if (index === 1) return fallbackFirst === 'Druhá strana' ? 'Účastník 2' : 'Druhá strana';
+      return `Účastník ${index + 1}`;
+    });
+    const rawTitle = $('#create-title').value.trim();
+    const title = rawTitle.length >= 2 ? rawTitle : 'Súkromný rozhovor';
+    const password = $('#create-password').value.trim() || generateRoomPassword();
     const creatorPin = $('#create-pin').value.trim();
-    if (names.some((name) => !name) || new Set(names).size !== names.length) {
-      throw new Error('Zadajte jedinečné mená všetkých účastníkov.');
+
+    if (new Set(names).size !== names.length) {
+      throw new Error('Mená účastníkov musia byť odlišné.');
     }
     if (new TextEncoder().encode(password).length > 72) {
       throw new Error('Heslo môže mať najviac 72 bajtov.');
@@ -1167,7 +1206,7 @@ createForm.addEventListener('submit', async (event) => {
     if (creatorPin && (creatorPin.length < 4 || creatorPin.length > 12)) {
       throw new Error('Osobný PIN musí mať 4 až 12 znakov.');
     }
-    let user = await ensureUser(names[0]);
+
     const rpcPayload = {
       p_title: title,
       p_password: password,
@@ -1182,10 +1221,12 @@ createForm.addEventListener('submit', async (event) => {
     }
     if (error) throw error;
     try {
+      casePassword = password;
       await openCase(data.id, user);
       if (currentCase?.id === data.id) {
         casePassword = password;
-        showNotice('Miestnosť je pripravená. Zdieľajte odkaz na pozvánku s druhou stranou.');
+        saveRecentCase(currentCase, currentParticipant, password);
+        showNotice('Miestnosť je pripravená. Pošlite zdieľací odkaz druhej strane.');
         openInviteDialog();
       }
     } catch {
@@ -1194,9 +1235,10 @@ createForm.addEventListener('submit', async (event) => {
       );
     }
     createForm.reset();
+    $('#create-advanced').open = false;
     participantCount = 2;
     $('#create-password').value = generateRoomPassword();
-    renderParticipantInputs([]);
+    renderParticipantInputs([defaultCreatorName(user), 'Druhá strana']);
   } catch (error) {
     showError(loginError, error);
   } finally {
@@ -1205,6 +1247,49 @@ createForm.addEventListener('submit', async (event) => {
 });
 
 joinForm.addEventListener('input', resetJoinPreview);
+
+async function completeJoinAsRole(name, pin = '') {
+  if (lobbyBusy || !previewCase || !name) return;
+  clearMessage(loginError);
+  if (selectedJoinProtected && !pin) {
+    showError(loginError, new Error('Zadajte osobný PIN pre zvolené meno.'));
+    joinPinInput.focus();
+    return;
+  }
+  if (pin && (pin.length < 4 || pin.length > 12)) {
+    showError(loginError, new Error('Osobný PIN musí mať 4 až 12 znakov.'));
+    joinPinInput.focus();
+    return;
+  }
+  setLobbyBusy(true);
+  try {
+    const joiningCase = previewCase;
+    const rpcPayload = {
+      p_case_code: joiningCase.code,
+      p_password: joiningCase.password,
+      p_participant_name: name,
+      ...(pin ? { p_participant_pin: pin } : {}),
+    };
+    const { error: joinError } = await supabase.rpc('join_conflict_case', rpcPayload);
+    if (joinError) throw joinError;
+    casePassword = joiningCase.password;
+    await openCase(joiningCase.data.id, joiningCase.user);
+    if (currentCase?.id === joiningCase.data.id) {
+      casePassword = joiningCase.password;
+      saveRecentCase(currentCase, currentParticipant, joiningCase.password);
+    }
+    resetJoinPreview();
+    joinForm.reset();
+    $('#join-manual-details').open = false;
+  } catch (joinError) {
+    showError(loginError, joinError);
+    if (joinError?.message === 'Invalid personal PIN') {
+      joinPinInput.select();
+    }
+  } finally {
+    setLobbyBusy(false);
+  }
+}
 
 async function verifyAndPreviewJoin(rawCodeInput, rawPasswordInput, { fromLink = false } = {}) {
   if (lobbyBusy) return;
@@ -1216,13 +1301,17 @@ async function verifyAndPreviewJoin(rawCodeInput, rawPasswordInput, { fromLink =
     const extracted = parseInviteInput(rawCode);
     const code = (extracted.code || rawCode).toUpperCase();
     if (!/^MED-[A-F0-9]{6}$/.test(code)) {
-      throw new Error('Zadajte platný kód prípadu vo formáte MED-A1B2C3.');
+      throw new Error('Vložte platný zdieľací odkaz alebo kód vo formáte MED-A1B2C3.');
     }
     $('#join-case-code').value = code;
     const password = rawPasswordInput || extracted.password || '';
-    if (password) {
-      $('#join-password').value = password;
+    if (!password) {
+      $('#join-manual-details').open = true;
+      $('#join-password').focus();
+      throw new Error('Ak nemáte zdieľací odkaz, zadajte aj heslo miestnosti nižšie.');
     }
+    $('#join-password').value = password;
+
     let user = await ensureUser();
     let { data, error } = await supabase.rpc('join_conflict_case', {
       p_case_code: code,
@@ -1272,16 +1361,14 @@ async function verifyAndPreviewJoin(rawCodeInput, rawPasswordInput, { fromLink =
         roleButtons.querySelectorAll('.role-button').forEach((btn) => {
           btn.classList.toggle('is-selected', btn === role);
         });
-        $('#join-pin-title').textContent = selectedJoinProtected
-          ? `Meno ${name} je chránené osobným PIN kódom`
-          : `Vstúpiť ako ${name}`;
-        $('#join-pin-label').textContent = selectedJoinProtected
-          ? 'Zadajte svoj osobný PIN'
-          : 'Voliteľný osobný PIN (4–12 znakov)';
-        $('#join-pin-hint').textContent = selectedJoinProtected
-          ? 'Pre vstup pod týmto menom zadajte PIN nastavený pri prvom prihlásení.'
-          : 'Môžete nastaviť PIN na ochranu svojho mena, alebo nechať pole prázdne a vstúpiť ihneď.';
-        joinPinInput.required = selectedJoinProtected;
+        if (!selectedJoinProtected) {
+          void completeJoinAsRole(name, '');
+          return;
+        }
+        $('#join-pin-title').textContent = `Meno ${name} je chránené osobným PIN kódom`;
+        $('#join-pin-label').textContent = 'Zadajte svoj osobný PIN';
+        $('#join-pin-hint').textContent = 'Pre vstup pod týmto menom zadajte PIN nastavený pri prvom prihlásení.';
+        joinPinInput.required = true;
         joinPinInput.value = '';
         joinPinForm.hidden = false;
         joinPinInput.focus();
@@ -1310,44 +1397,9 @@ $('#join-pin-cancel').addEventListener('click', () => {
   roleButtons.querySelectorAll('.role-button').forEach((btn) => btn.classList.remove('is-selected'));
 });
 
-joinPinForm.addEventListener('submit', async (event) => {
+joinPinForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  if (lobbyBusy || !previewCase || !selectedJoinName) return;
-  clearMessage(loginError);
-  const pin = joinPinInput.value.trim();
-  if (selectedJoinProtected && !pin) {
-    showError(loginError, new Error('Zadajte osobný PIN pre zvolené meno.'));
-    joinPinInput.focus();
-    return;
-  }
-  if (pin && (pin.length < 4 || pin.length > 12)) {
-    showError(loginError, new Error('Osobný PIN musí mať 4 až 12 znakov.'));
-    joinPinInput.focus();
-    return;
-  }
-  setLobbyBusy(true);
-  try {
-    const joiningCase = previewCase;
-    const rpcPayload = {
-      p_case_code: joiningCase.code,
-      p_password: joiningCase.password,
-      p_participant_name: selectedJoinName,
-      ...(pin ? { p_participant_pin: pin } : {}),
-    };
-    const { error: joinError } = await supabase.rpc('join_conflict_case', rpcPayload);
-    if (joinError) throw joinError;
-    await openCase(joiningCase.data.id, joiningCase.user);
-    if (currentCase?.id === joiningCase.data.id) casePassword = joiningCase.password;
-    resetJoinPreview();
-    joinForm.reset();
-  } catch (joinError) {
-    showError(loginError, joinError);
-    if (joinError?.message === 'Invalid personal PIN') {
-      joinPinInput.select();
-    }
-  } finally {
-    setLobbyBusy(false);
-  }
+  void completeJoinAsRole(selectedJoinName, joinPinInput.value.trim());
 });
 
 /* Mediator & Messaging */
@@ -2127,6 +2179,7 @@ async function applyIncomingInvite(invite) {
     }
     await verifyAndPreviewJoin(invite.code, invite.password, { fromLink: true });
   } else {
+    $('#join-manual-details').open = true;
     $('#join-password').focus();
   }
 }
