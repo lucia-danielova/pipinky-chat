@@ -1,0 +1,399 @@
+{
+  "entities": {
+    "CaseInvite": {
+      "title": "CaseInvite",
+      "description": "Lookup record keyed by human-readable case code for verifying room passwords and checking slot availability before joining.",
+      "type": "object",
+      "properties": {
+        "caseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UUID of the corresponding ConflictCase document."
+        },
+        "caseCode": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^MED-[A-F0-9]{6}$",
+          "description": "Human-readable room code matching the document ID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Topic title of the mediation room."
+        },
+        "passwordHash": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200,
+          "description": "Salted SHA-256 hash of the room password."
+        },
+        "participants": {
+          "type": "array",
+          "description": "Bounded list of 2 to 8 distinct participant names."
+        },
+        "occupiedNames": {
+          "type": "array",
+          "description": "Bounded list of up to 8 currently active participant names."
+        },
+        "protectedNames": {
+          "type": "array",
+          "description": "Bounded list of up to 8 participant names protected by personal PIN."
+        },
+        "pinHashes": {
+          "type": "object",
+          "description": "Map of participant name to salted SHA-256 PIN hash (max 8 entries)."
+        },
+        "creatorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the user who created the room."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the invite record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the invite metadata was last updated."
+        }
+      },
+      "required": [
+        "caseId",
+        "caseCode",
+        "title",
+        "passwordHash",
+        "participants",
+        "occupiedNames",
+        "protectedNames",
+        "pinHashes",
+        "creatorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConflictCase": {
+      "title": "ConflictCase",
+      "description": "Primary mediation room document containing phase, pacing, shared memory, and join proof hash.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique room identifier matching the document ID."
+        },
+        "caseCode": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^MED-[A-F0-9]{6}$",
+          "description": "Human-readable room code."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Topic title of the mediation room."
+        },
+        "joinKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 hex digest of caseCode and room password used to authorize new members."
+        },
+        "participants": {
+          "type": "array",
+          "description": "Bounded list of 2 to 8 participant display names."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["intake", "exploration", "needs", "compromise", "resolved"],
+          "description": "Current mediation workflow stage."
+        },
+        "paceStatus": {
+          "type": "string",
+          "enum": ["calm", "active", "slow_down"],
+          "description": "Current conversational pace indicator."
+        },
+        "temperatureScore": {
+          "type": "number",
+          "description": "Legacy numeric pace score between 0 and 100."
+        },
+        "caseMemory": {
+          "type": "object",
+          "description": "Structured mediation memory containing facts, needs, and open_questions."
+        },
+        "lastMediatorAt": {
+          "type": "number",
+          "description": "Epoch milliseconds of the last mediator run for cooldown enforcement."
+        },
+        "creatorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the room creator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last room activity."
+        }
+      },
+      "required": [
+        "id",
+        "caseCode",
+        "title",
+        "joinKey",
+        "participants",
+        "phase",
+        "paceStatus",
+        "temperatureScore",
+        "caseMemory",
+        "lastMediatorAt",
+        "creatorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CaseMember": {
+      "title": "CaseMember",
+      "description": "Authenticated participant membership and live online presence inside a mediation room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "caseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent ConflictCase document ID."
+        },
+        "participantName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Chosen participant display name from the room participants list."
+        },
+        "joinProof": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 join key proof matching the parent case joinKey."
+        },
+        "online": {
+          "type": "boolean",
+          "description": "Whether the participant currently has the room open."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the participant joined."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when presence or role was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "caseId",
+        "participantName",
+        "joinProof",
+        "online",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Immutable chat, mediator, system, or agreement message inside a mediation room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique message identifier matching the document ID."
+        },
+        "caseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent ConflictCase document ID."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the authenticated member who submitted the message."
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Sender UID for participant chat messages, or null for mediator/system messages."
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display label of the message sender."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Text body of the message."
+        },
+        "isMediator": {
+          "type": "boolean",
+          "description": "True when the message is a structured mediator response."
+        },
+        "messageType": {
+          "type": "string",
+          "enum": ["chat", "mediator", "system", "agreement"],
+          "description": "Category of the message."
+        },
+        "agreementId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional related CaseAgreement ID."
+        },
+        "structuredData": {
+          "type": "object",
+          "description": "Optional structured mediator analysis object."
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Numeric millisecond sequence timestamp for deterministic ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was created."
+        }
+      },
+      "required": [
+        "id",
+        "caseId",
+        "authorUid",
+        "senderId",
+        "senderName",
+        "message",
+        "isMediator",
+        "messageType",
+        "agreementId",
+        "structuredData",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "CaseAgreement": {
+      "title": "CaseAgreement",
+      "description": "Proposed agreement inside a mediation room with unanimous acceptance voting and terminal state locking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique agreement identifier matching the document ID."
+        },
+        "caseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent ConflictCase document ID."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the member who proposed the agreement."
+        },
+        "proposalText": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 4000,
+          "description": "Full text of the agreement proposal."
+        },
+        "acceptedBy": {
+          "type": "array",
+          "description": "Bounded list of up to 8 participant names who accepted this agreement."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "rejected"],
+          "description": "Voting state; accepted and rejected are terminal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the agreement was proposed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last vote."
+        }
+      },
+      "required": [
+        "id",
+        "caseId",
+        "authorUid",
+        "proposalText",
+        "acceptedBy",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/case_invites/{caseCode}": {
+      "schema": { "$ref": "#/entities/CaseInvite" },
+      "description": "Single-document lookup by room code for password verification and role availability."
+    },
+    "/cases/{caseId}": {
+      "schema": { "$ref": "#/entities/ConflictCase" },
+      "description": "Mediation room state, pacing, and shared case memory accessible only to room members."
+    },
+    "/cases/{caseId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/CaseMember" },
+      "description": "Verified room participants and live online presence."
+    },
+    "/cases/{caseId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Immutable conversation history for a mediation room."
+    },
+    "/cases/{caseId}/agreements/{agreementId}": {
+      "schema": { "$ref": "#/entities/CaseAgreement" },
+      "description": "Agreement proposals and unanimous voting records for a mediation room."
+    }
+  }
+}

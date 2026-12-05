@@ -511,10 +511,36 @@ input::placeholder, textarea::placeholder { color: #758399; }
   line-height: 1.5;
 }
 .share-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.auth-bar {
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: rgba(99, 102, 241, .08);
+}
+.auth-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.auth-bar-copy {
+  flex: 1 1 200px;
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.auth-google-btn { flex: none; min-height: 38px; padding: 0 14px; font-size: 13px; }
+.auth-user-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.auth-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #34d399; }
+.auth-user-label { color: #e2e8f0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 520px) {
   .share-link-row { flex-direction: column; }
   .share-actions { justify-content: stretch; }
   .share-actions .button { flex: 1 1 auto; }
+  .auth-google-btn { width: 100%; }
 }
 
 @keyframes breathe { 50% { transform: scale(1.1); } }

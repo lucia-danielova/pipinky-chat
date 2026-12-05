@@ -1,0 +1,308 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCaseCode(code) {
+      return code is string && code.size() == 10 && code.matches('^MED-[A-F0-9]{6}$');
+    }
+
+    function isValidHex64(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isCaseMember(caseId) {
+      return exists(/databases/$(database)/documents/cases/$(caseId)/members/$(request.auth.uid));
+    }
+
+    function isValidStringList(listVal, minLen, maxLen) {
+      return listVal is list
+        && listVal.size() >= minLen
+        && listVal.size() <= maxLen
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 60));
+    }
+
+    function isValidMemory(mem) {
+      return mem is map
+        && mem.keys().hasAll(['facts', 'needs', 'open_questions'])
+        && mem.keys().hasOnly(['facts', 'needs', 'open_questions'])
+        && mem.facts is list && mem.facts.size() <= 20
+        && (mem.facts.size() == 0 || (mem.facts[0] is string && mem.facts[0].size() >= 1 && mem.facts[0].size() <= 500))
+        && mem.needs is map && mem.needs.size() <= 16
+        && mem.open_questions is list && mem.open_questions.size() <= 20
+        && (mem.open_questions.size() == 0 || (mem.open_questions[0] is string && mem.open_questions[0].size() >= 1 && mem.open_questions[0].size() <= 500));
+    }
+
+    // Validation Blueprints
+    function isValidCaseInvite(data, caseCode) {
+      return data.keys().hasAll([
+          'caseId', 'caseCode', 'title', 'passwordHash', 'participants',
+          'occupiedNames', 'protectedNames', 'pinHashes', 'creatorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'caseCode', 'title', 'passwordHash', 'participants',
+          'occupiedNames', 'protectedNames', 'pinHashes', 'creatorUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.caseId) && data.caseId.size() <= 64
+        && isValidCaseCode(data.caseCode) && data.caseCode == caseCode
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.passwordHash is string && data.passwordHash.size() >= 10 && data.passwordHash.size() <= 200
+        && isValidStringList(data.participants, 2, 8)
+        && isValidStringList(data.occupiedNames, 0, 8)
+        && isValidStringList(data.protectedNames, 0, 8)
+        && data.pinHashes is map && data.pinHashes.size() <= 8
+        && data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCase(data, caseId) {
+      return data.keys().hasAll([
+          'id', 'caseCode', 'title', 'joinKey', 'participants', 'phase',
+          'paceStatus', 'temperatureScore', 'caseMemory', 'lastMediatorAt',
+          'creatorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'caseCode', 'title', 'joinKey', 'participants', 'phase',
+          'paceStatus', 'temperatureScore', 'caseMemory', 'lastMediatorAt',
+          'creatorUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == caseId && data.id.size() <= 64
+        && isValidCaseCode(data.caseCode)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && isValidHex64(data.joinKey)
+        && isValidStringList(data.participants, 2, 8)
+        && data.phase is string && data.phase in ['intake', 'exploration', 'needs', 'compromise', 'resolved']
+        && data.paceStatus is string && data.paceStatus in ['calm', 'active', 'slow_down']
+        && (data.temperatureScore is int || data.temperatureScore is float)
+        && data.temperatureScore >= 0 && data.temperatureScore <= 100
+        && isValidMemory(data.caseMemory)
+        && (data.lastMediatorAt is int || data.lastMediatorAt is float) && data.lastMediatorAt >= 0
+        && data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCaseMember(data, caseId, memberUid) {
+      return data.keys().hasAll(['uid', 'caseId', 'participantName', 'joinProof', 'online', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'caseId', 'participantName', 'joinProof', 'online', 'joinedAt', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == memberUid && data.uid == request.auth.uid
+        && isValidId(data.caseId) && data.caseId == caseId && data.caseId.size() <= 64
+        && data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 60
+        && isValidHex64(data.joinProof)
+        && data.online is bool
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, caseId, messageId) {
+      return data.keys().hasAll([
+          'id', 'caseId', 'authorUid', 'senderId', 'senderName', 'message',
+          'isMediator', 'messageType', 'agreementId', 'structuredData', 'createdAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'caseId', 'authorUid', 'senderId', 'senderName', 'message',
+          'isMediator', 'messageType', 'agreementId', 'structuredData', 'createdAtMs', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id == messageId && data.id.size() <= 64
+        && isValidId(data.caseId) && data.caseId == caseId && data.caseId.size() <= 64
+        && data.authorUid is string && data.authorUid == request.auth.uid && data.authorUid.size() <= 128
+        && (data.senderId == null || (data.senderId is string && data.senderId == request.auth.uid && data.senderId.size() <= 128))
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.isMediator is bool
+        && data.messageType is string && data.messageType in ['chat', 'mediator', 'system', 'agreement']
+        && (data.agreementId == null || (isValidId(data.agreementId) && data.agreementId.size() <= 64))
+        && (data.structuredData == null || (data.structuredData is map && data.structuredData.size() <= 12))
+        && (data.createdAtMs is int || data.createdAtMs is float) && data.createdAtMs >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAgreement(data, caseId, agreementId) {
+      return data.keys().hasAll(['id', 'caseId', 'authorUid', 'proposalText', 'acceptedBy', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'caseId', 'authorUid', 'proposalText', 'acceptedBy', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == agreementId && data.id.size() <= 64
+        && isValidId(data.caseId) && data.caseId == caseId && data.caseId.size() <= 64
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.proposalText is string && data.proposalText.size() >= 5 && data.proposalText.size() <= 4000
+        && isValidStringList(data.acceptedBy, 0, 8)
+        && data.status is string && data.status in ['pending', 'accepted', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection 1: /case_invites/{caseCode}
+    match /case_invites/{caseCode} {
+      allow get: if isVerifiedUser() && isValidCaseCode(caseCode);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidCaseCode(caseCode)
+        && isValidCaseInvite(incoming(), caseCode)
+        && incoming().creatorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/cases/$(incoming().caseId));
+      allow update: if isVerifiedUser()
+        && isValidCaseCode(caseCode)
+        && isValidCaseInvite(incoming(), caseCode)
+        && incoming().caseId == existing().caseId
+        && incoming().caseCode == existing().caseCode
+        && incoming().title == existing().title
+        && incoming().passwordHash == existing().passwordHash
+        && incoming().participants == existing().participants
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['occupiedNames', 'protectedNames', 'pinHashes', 'updatedAt'])
+        && (
+          isCaseMember(existing().caseId)
+          || existsAfter(/databases/$(database)/documents/cases/$(existing().caseId)/members/$(request.auth.uid))
+        );
+      allow delete: if isVerifiedUser()
+        && isValidCaseCode(caseCode)
+        && isCaseMember(existing().caseId);
+    }
+
+    // Collection 2: /cases/{caseId}
+    match /cases/{caseId} {
+      allow get: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(caseId)
+        && isValidCase(incoming(), caseId)
+        && incoming().creatorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/cases/$(caseId)/members/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/case_invites/$(incoming().caseCode));
+      allow update: if isVerifiedUser()
+        && isValidId(caseId)
+        && isValidCase(incoming(), caseId)
+        && isCaseMember(caseId)
+        && incoming().id == existing().id
+        && incoming().caseCode == existing().caseCode
+        && incoming().title == existing().title
+        && incoming().joinKey == existing().joinKey
+        && incoming().participants == existing().participants
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Activity or phase transition
+          incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'updatedAt'])
+          // Action: Touch activity timestamp only
+          || incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+          // Action: Mediator analysis & memory update
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'phase', 'paceStatus', 'temperatureScore', 'caseMemory', 'lastMediatorAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
+
+      // Subcollection 2a: /cases/{caseId}/members/{memberUid}
+      match /members/{memberUid} {
+        allow get: if isVerifiedUser() && isValidId(caseId) && isValidId(memberUid) && isCaseMember(caseId);
+        allow list: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
+        allow create: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidCaseMember(incoming(), caseId, memberUid)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/cases/$(caseId))
+          && getAfter(/databases/$(database)/documents/cases/$(caseId)).data.joinKey == incoming().joinProof
+          && incoming().participantName in getAfter(/databases/$(database)/documents/cases/$(caseId)).data.participants;
+        allow update: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidCaseMember(incoming(), caseId, memberUid)
+          && isCaseMember(caseId)
+          && incoming().uid == existing().uid
+          && incoming().caseId == existing().caseId
+          && incoming().joinProof == existing().joinProof
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Presence heartbeat
+            incoming().diff(existing()).affectedKeys().hasOnly(['online', 'updatedAt'])
+            // Action: Switch participant name inside the same room
+            || (
+              incoming().diff(existing()).affectedKeys().hasOnly(['participantName', 'online', 'updatedAt'])
+              && incoming().participantName in get(/databases/$(database)/documents/cases/$(caseId)).data.participants
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(memberUid) && isCaseMember(caseId);
+      }
+
+      // Subcollection 2b: /cases/{caseId}/messages/{messageId}
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser() && isValidId(caseId) && isValidId(messageId) && isCaseMember(caseId);
+        allow list: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
+        allow create: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), caseId, messageId)
+          && isCaseMember(caseId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(messageId) && isCaseMember(caseId);
+      }
+
+      // Subcollection 2c: /cases/{caseId}/agreements/{agreementId}
+      match /agreements/{agreementId} {
+        allow get: if isVerifiedUser() && isValidId(caseId) && isValidId(agreementId) && isCaseMember(caseId);
+        allow list: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
+        allow create: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(agreementId)
+          && isValidAgreement(incoming(), caseId, agreementId)
+          && isCaseMember(caseId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(agreementId)
+          && isValidAgreement(incoming(), caseId, agreementId)
+          && isCaseMember(caseId)
+          && existing().status == 'pending'
+          && incoming().id == existing().id
+          && incoming().caseId == existing().caseId
+          && incoming().authorUid == existing().authorUid
+          && incoming().proposalText == existing().proposalText
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['acceptedBy', 'status', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(agreementId) && isCaseMember(caseId);
+      }
+    }
+  }
+}

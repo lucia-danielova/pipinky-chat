@@ -22,7 +22,7 @@
           <p class="intro-copy">Každý príbeh má viac pohľadov. Založte si súkromnú miestnosť za pár sekúnd a postupujte vlastným tempom.</p>
           <div class="intro-note">
             <span aria-hidden="true">✦</span>
-            <p><strong>Jednoduchý vstup bez registrácie</strong><br />Heslo vygenerujeme za vás. Pozvánku pošlete jedným kliknutím a meno si môžete uzamknúť vlastným PIN kódom.</p>
+            <p><strong>Okamžité zdieľanie cez odkaz</strong><br />Prihláste sa jedným kliknutím cez Google, vytvorte miestnosť a pošlite druhej strane zdieľací odkaz. Rozhovor sa synchronizuje naživo medzi zariadeniami.</p>
           </div>
         </div>
 
@@ -36,9 +36,23 @@
               <div id="recent-cases-list" class="recent-list"></div>
             </div>
 
+            <div id="auth-bar" class="auth-bar">
+              <div id="auth-signed-out" class="auth-bar-row">
+                <p id="auth-prompt-text" class="auth-bar-copy">Prihláste sa cez Google pre živú synchronizáciu medzi zariadeniami.</p>
+                <button id="google-signin-button" class="button button-primary auth-google-btn" type="button">Prihlásiť sa cez Google</button>
+              </div>
+              <div id="auth-signed-in" class="auth-bar-row" hidden>
+                <div class="auth-user-info">
+                  <span class="auth-dot" aria-hidden="true"></span>
+                  <span id="auth-user-label" class="auth-user-label"></span>
+                </div>
+                <button id="google-signout-button" class="text-link" type="button">Odhlásiť účet</button>
+              </div>
+            </div>
+
             <div class="lobby-heading">
               <h2>Začnite rozhovor</h2>
-              <p>Vytvorte novú miestnosť alebo vložte kód z pozvánky.</p>
+              <p>Vytvorte novú miestnosť alebo vložte odkaz či kód z pozvánky.</p>
             </div>
 
             <div class="lobby-tabs" role="tablist" aria-label="Spôsob vstupu">
@@ -334,7 +348,7 @@
 
           <p id="invite-copied-status" class="invite-status" role="status" aria-live="polite" hidden></p>
           <p id="invite-local-note" class="invite-local-note" hidden>
-            Aplikácia beží v lokálnom režime tohto prehliadača — odkaz funguje okamžite na tomto zariadení (aj v novom okne/karte). Pre pripojenie z iného zariadenia je potrebné pripojiť živý Supabase server.
+            Aplikácia beží v lokálnom režime tohto prehliadača — odkaz funguje okamžite na tomto zariadení.
           </p>
 
           <div class="share-actions">

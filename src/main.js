@@ -1,41 +1,49 @@
-import { createClient } from '@supabase/supabase-js';
+import { createFirebaseClient } from './firebase-backend.js';
 import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from './invite-link.js';
-import { createLocalSupabaseClient } from './local-supabase.js';
 import { parseMediatorError } from './mediator-error.js';
 import './styles.css';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-const hasSupabaseConfig = Boolean(
-  supabaseUrl && supabaseAnonKey && supabaseAnonKey !== 'replace-with-supabase-publishable-key',
-);
-let usingLocalFallback = !hasSupabaseConfig;
-let supabase = hasSupabaseConfig
-  ? createClient(supabaseUrl, supabaseAnonKey)
-  : createLocalSupabaseClient();
+const usingLocalFallback = false;
+const supabase = createFirebaseClient();
 
-function isNetworkFetchError(error) {
-  if (!error) return false;
-  const name = String(error.name || '');
-  const msg = String(error.message || '');
-  return (
-    name === 'AuthRetryableFetchError' ||
-    /failed to fetch|networkerror|load failed|fetch failed|err_name_not_resolved/i.test(msg)
-  );
+function isNetworkFetchError() {
+  return false;
+}
+
+function switchToLocalFallback() {
+  return false;
+}
+
+let pendingInviteFromLink = null;
+
+function updateAuthBar(user) {
+  const signedOutRow = $('#auth-signed-out');
+  const signedInRow = $('#auth-signed-in');
+  const userLabel = $('#auth-user-label');
+  if (!signedOutRow || !signedInRow || !userLabel) return;
+  if (user) {
+    signedOutRow.hidden = true;
+    signedInRow.hidden = false;
+    userLabel.textContent = user.email || user.user_metadata?.display_name || 'Prihlásený Google účet';
+  } else {
+    signedOutRow.hidden = false;
+    signedInRow.hidden = true;
+    userLabel.textContent = '';
+  }
 }
 
 function bindAuthStateListener() {
   supabase.auth.onAuthStateChange((_event, session) => {
-    if (!session && currentCase) void closeCase().catch((error) => showError(loginError, error));
+    const user = session?.user ?? null;
+    updateAuthBar(user);
+    if (user && pendingInviteFromLink && !currentCase) {
+      const invite = pendingInviteFromLink;
+      pendingInviteFromLink = null;
+      $('#auth-prompt-text').textContent = 'Prihláste sa cez Google pre živú synchronizáciu medzi zariadeniami.';
+      void verifyAndPreviewJoin(invite.code, invite.password, { fromLink: true });
+    }
+    if (!user && currentCase) void closeCase().catch((error) => showError(loginError, error));
   });
-}
-
-function switchToLocalFallback() {
-  if (usingLocalFallback) return false;
-  usingLocalFallback = true;
-  supabase = createLocalSupabaseClient();
-  bindAuthStateListener();
-  return true;
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -125,8 +133,19 @@ function showError(element, error) {
     element.hidden = false;
     return;
   }
+  const rawMessage = String(error?.message || '');
+  if (/quota exceeded/i.test(rawMessage)) {
+    element.textContent = 'Denný bezplatný limit databázy bol prekročený. Skúste to znova zajtra.';
+    element.hidden = false;
+    return;
+  }
+  if (rawMessage.startsWith('{') && rawMessage.includes('"operationType"')) {
+    element.textContent = 'Prístup k tomuto prípadu bol zamietnutý alebo nie ste prihlásený cez overený Google účet.';
+    element.hidden = false;
+    return;
+  }
   element.textContent =
-    errorMessages.get(error?.message) || error?.message || 'Operáciu sa nepodarilo dokončiť. Skúste to znova.';
+    errorMessages.get(rawMessage) || rawMessage || 'Operáciu sa nepodarilo dokončiť. Skúste to znova.';
   element.hidden = false;
 }
 
@@ -605,6 +624,7 @@ function addAgreementControls(article, agreementId) {
       });
       clearMessage(chatError);
       const { data, error } = await supabase.rpc('respond_to_agreement', {
+        p_case_id: currentCase?.id,
         p_agreement_id: agreementId,
         p_accept: accept,
       });
@@ -1009,6 +1029,39 @@ async function closeCase() {
 }
 
 /* Lobby Event Wiring */
+$('#google-signin-button').addEventListener('click', async () => {
+  if (lobbyBusy) return;
+  clearMessage(loginError);
+  setLobbyBusy(true);
+  try {
+    const { data, error } = await supabase.auth.signInWithGoogle();
+    if (error) throw error;
+    if (data?.user) {
+      updateAuthBar(data.user);
+      if (pendingInviteFromLink) {
+        const invite = pendingInviteFromLink;
+        pendingInviteFromLink = null;
+        $('#auth-prompt-text').textContent = 'Prihláste sa cez Google pre živú synchronizáciu medzi zariadeniami.';
+        setLobbyBusy(false);
+        await verifyAndPreviewJoin(invite.code, invite.password, { fromLink: true });
+        return;
+      }
+    }
+  } catch (error) {
+    showError(loginError, error);
+  } finally {
+    setLobbyBusy(false);
+  }
+});
+
+$('#google-signout-button').addEventListener('click', async () => {
+  clearMessage(loginError);
+  pendingInviteFromLink = null;
+  if (currentCase) await closeCase();
+  await supabase.auth.signOut();
+  updateAuthBar(null);
+});
+
 $('#tab-create').addEventListener('click', () => switchTab('create'));
 $('#tab-join').addEventListener('click', () => switchTab('join'));
 document.querySelector('.lobby-tabs').addEventListener('keydown', (event) => {
@@ -2064,6 +2117,14 @@ async function applyIncomingInvite(invite) {
   $('#join-case-code').value = invite.code;
   $('#join-password').value = invite.password || '';
   if (invite.code && invite.password) {
+    const { data } = await supabase.auth.getSession();
+    if (!data?.session?.user) {
+      pendingInviteFromLink = invite;
+      $('#auth-prompt-text').textContent =
+        `Pozvánka do miestnosti ${invite.code} je pripravená. Prihláste sa cez Google a miestnosť sa automaticky otvorí.`;
+      $('#google-signin-button').focus();
+      return;
+    }
     await verifyAndPreviewJoin(invite.code, invite.password, { fromLink: true });
   } else {
     $('#join-password').focus();
@@ -2102,11 +2163,9 @@ if (savedCaseId && !initialInvite) {
   setLobbyBusy(true);
   void (async () => {
     try {
-      let { data, error } = await supabase.auth.getSession();
-      if (error && isNetworkFetchError(error) && switchToLocalFallback()) {
-        ({ data, error } = await supabase.auth.getSession());
-      }
+      const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
+      updateAuthBar(data.session?.user ?? null);
       if (!data.session?.user) {
         safeStorageRemove(sessionStorage, sessionCaseKey);
         return;
@@ -2119,4 +2178,8 @@ if (savedCaseId && !initialInvite) {
       setLobbyBusy(false);
     }
   })();
+} else {
+  void supabase.auth.getSession().then(({ data }) => {
+    updateAuthBar(data.session?.user ?? null);
+  });
 }
