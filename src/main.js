@@ -1,13 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
-import { mediatorErrorMessage } from './mediator-error.js';
+import { createLocalSupabaseClient } from './local-supabase.js';
+import { parseMediatorError } from './mediator-error.js';
 import './styles.css';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error('Doplňte VITE_SUPABASE_URL a VITE_SUPABASE_ANON_KEY v .env.local.');
-}
-const supabase = createClient(supabaseUrl, supabaseAnonKey);
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
+const hasSupabaseConfig = Boolean(
+  supabaseUrl && supabaseAnonKey && supabaseAnonKey !== 'replace-with-supabase-publishable-key',
+);
+const supabase = hasSupabaseConfig
+  ? createClient(supabaseUrl, supabaseAnonKey)
+  : createLocalSupabaseClient();
 
 const $ = (selector) => document.querySelector(selector);
 const loginView = $('#login-view');
@@ -19,19 +22,29 @@ const createForm = $('#create-room-form');
 const joinForm = $('#join-room-form');
 const rolePicker = $('#join-role-picker');
 const roleButtons = $('#join-role-buttons');
+const joinPinForm = $('#join-pin-form');
+const joinPinInput = $('#join-pin-input');
 const participantsInputs = $('#participants-inputs');
 const messagesElement = $('#chat-messages');
 const messageInput = $('#message-input');
 const coachDrawer = $('#coach-drawer');
 const coachResult = $('#coach-result');
 const coachUse = $('#coach-use');
+const memoryPanel = $('#memory-panel');
+const memoryButton = $('#memory-button');
 const timeoutOverlay = $('#timeout-overlay');
 const inviteDialog = $('#invite-dialog');
+const agreementDialog = $('#agreement-dialog');
+const exportDialog = $('#export-dialog');
+const deleteDialog = $('#delete-dialog');
 const modeSelect = $('#mediator-mode-select');
 const headerMoreToggle = $('#header-more-toggle');
+
 const sessionCaseKey = 'mediation-active-case';
+const recentCasesKey = 'mediation-recent-cases-v1';
 const safetyNotice = 'Možné ohrozenie: uprednostnite bezpečie. Pri bezprostrednom nebezpečenstve kontaktujte miestne tiesňové služby.';
 const timeFormatter = new Intl.DateTimeFormat('sk-SK', { hour: '2-digit', minute: '2-digit' });
+const passwordWords = ['pokoj', 'most', 'cesta', 'slovo', 'dohoda', 'ticho', 'svetlo', 'dovera', 'krok', 'voda'];
 
 let currentUser;
 let currentCase;
@@ -41,10 +54,21 @@ let verifiedInvitePassword;
 let inviteVersion = 0;
 let channel;
 let previewCase;
+let selectedJoinName = '';
+let selectedJoinProtected = false;
 let coachSuggestion = '';
 let timeoutTimer;
+let selectedPauseMinutes = 1;
+let pauseAnnounced = false;
 let caseVersion = 0;
 let lobbyBusy = false;
+let participantCount = 2;
+let mediateCooldownUntil = 0;
+let coachCooldownUntil = 0;
+let mediateInFlight = false;
+let coachInFlight = false;
+let cooldownInterval;
+const onlineParticipants = new Set();
 const messages = new Map();
 const agreements = new Map();
 
@@ -57,6 +81,8 @@ const errorMessages = new Map([
   ['Mediátor momentálne neodpovedá. Skús neskôr.', 'Mediátor momentálne neodpovedá. Skúste to neskôr.'],
   ['Mediátor vrátil neplatnú odpoveď. Skús neskôr.', 'Mediátor vrátil neplatnú odpoveď. Skúste to neskôr.'],
   ['Invalid case code or password', 'Kód prípadu alebo heslo nie sú správne.'],
+  ['Invalid personal PIN', 'Osobný PIN nie je správny. Skúste to znova.'],
+  ['PIN must be between 4 and 12 characters', 'Osobný PIN musí mať 4 až 12 znakov.'],
   ['Participant name is not listed in this case', 'Zvolené meno nie je uvedené v tomto prípade.'],
   ['Authentication required', 'Prihláste sa, prosím, do prípadu.'],
   ['Password must be between 1 and 72 bytes', 'Heslo musí mať 1 až 72 bajtov.'],
@@ -65,10 +91,12 @@ const errorMessages = new Map([
   ['Case membership is required', 'Na túto operáciu musíte byť členom prípadu.'],
   ['Agreement not found', 'Dohoda sa nenašla.'],
   ['Agreement is no longer pending', 'Dohodu už nie je možné potvrdiť ani odmietnuť.'],
+  ['Agreement proposal must be between 5 and 4000 characters', 'Návrh dohody musí mať aspoň 5 znakov.'],
 ]);
 
 function showError(element, error) {
-  element.textContent = errorMessages.get(error?.message) || error?.message || 'Operáciu sa nepodarilo dokončiť. Skúste to znova.';
+  element.textContent =
+    errorMessages.get(error?.message) || error?.message || 'Operáciu sa nepodarilo dokončiť. Skúste to znova.';
   element.hidden = false;
 }
 
@@ -82,6 +110,131 @@ function showNotice(text) {
   chatNotice.hidden = false;
 }
 
+function generateRoomPassword() {
+  const bytes = new Uint32Array(2);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    bytes[0] = Math.floor(Math.random() * 10000);
+    bytes[1] = Math.floor(Math.random() * 10000);
+  }
+  const word = passwordWords[bytes[0] % passwordWords.length];
+  const digits = String(1000 + (bytes[1] % 9000));
+  return `${word}-${digits}`;
+}
+
+function safeStorageGet(storage, key) {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(storage, key, value) {
+  try {
+    storage.setItem(key, value);
+  } catch {
+    // Ignore storage errors in restricted iframes.
+  }
+}
+
+function safeStorageRemove(storage, key) {
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Ignore storage errors in restricted iframes.
+  }
+}
+
+function loadRecentCases() {
+  try {
+    const raw = safeStorageGet(localStorage, recentCasesKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item) => item && typeof item.id === 'string' && typeof item.case_code === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentCase(caseData, participantName) {
+  const list = loadRecentCases().filter((item) => item.id !== caseData.id);
+  list.unshift({
+    id: caseData.id,
+    case_code: caseData.case_code,
+    title: caseData.title,
+    participantName,
+    updatedAt: Date.now(),
+  });
+  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 4)));
+  renderRecentCases();
+}
+
+function removeRecentCase(caseId) {
+  const list = loadRecentCases().filter((item) => item.id !== caseId);
+  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list));
+  renderRecentCases();
+}
+
+function renderRecentCases() {
+  const container = $('#recent-cases');
+  const listEl = $('#recent-cases-list');
+  const items = loadRecentCases();
+  listEl.replaceChildren();
+  container.hidden = items.length === 0;
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'recent-item';
+    const main = document.createElement('div');
+    main.className = 'recent-item-main';
+    const title = document.createElement('strong');
+    title.textContent = item.title;
+    const meta = document.createElement('span');
+    meta.className = 'recent-item-meta';
+    meta.textContent = `${item.case_code} · ${item.participantName}`;
+    main.append(title, meta);
+    const action = document.createElement('span');
+    action.className = 'recent-item-action';
+    action.textContent = 'Otvoriť →';
+    btn.append(main, action);
+    btn.addEventListener('click', () => {
+      void resumeRecentCase(item);
+    });
+    listEl.append(btn);
+  }
+}
+
+async function resumeRecentCase(item) {
+  if (lobbyBusy) return;
+  clearMessage(loginError);
+  setLobbyBusy(true);
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (data.session?.user) {
+      try {
+        await openCase(item.id, data.session.user);
+        return;
+      } catch (openError) {
+        if (!(openError instanceof CaseUnavailableError)) throw openError;
+      }
+    }
+    switchTab('join');
+    $('#join-case-code').value = item.case_code;
+    $('#join-password').value = '';
+    $('#join-password').focus();
+    showError(loginError, new Error(`Pre opätovný vstup do ${item.case_code} zadajte heslo miestnosti.`));
+  } catch (error) {
+    showError(loginError, error);
+  } finally {
+    setLobbyBusy(false);
+  }
+}
+
 function switchTab(tab) {
   const isCreate = tab === 'create';
   $('#tab-create').setAttribute('aria-selected', String(isCreate));
@@ -93,32 +246,55 @@ function switchTab(tab) {
   clearMessage(loginError);
 }
 
-function updateParticipants() {
-  const oldNames = [...participantsInputs.querySelectorAll('input')].map((input) => input.value);
-  const count = Number($('#participant-count').value);
+function renderParticipantInputs(existingValues = null) {
+  const values =
+    existingValues ?? [...participantsInputs.querySelectorAll('input')].map((input) => input.value);
   participantsInputs.replaceChildren();
-  for (let index = 0; index < count; index += 1) {
+  for (let index = 0; index < participantCount; index += 1) {
     const field = document.createElement('div');
     field.className = 'participant-field';
+    const head = document.createElement('div');
+    head.className = 'participant-field-head';
     const label = document.createElement('label');
     label.htmlFor = `participant-${index + 1}`;
-    label.textContent = index === 0 ? 'Zakladateľ' : `Účastník ${index + 1}`;
+    label.textContent = index === 0 ? 'Vaše meno' : index === 1 ? 'Druhá strana' : `Účastník ${index + 1}`;
+    head.append(label);
+    if (index >= 2) {
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'participant-remove';
+      removeBtn.setAttribute('aria-label', `Odstrániť účastníka ${index + 1}`);
+      removeBtn.textContent = '×';
+      removeBtn.addEventListener('click', () => {
+        const current = [...participantsInputs.querySelectorAll('input')].map((el) => el.value);
+        current.splice(index, 1);
+        participantCount = Math.max(2, participantCount - 1);
+        renderParticipantInputs(current);
+      });
+      head.append(removeBtn);
+    }
     const input = document.createElement('input');
     input.id = label.htmlFor;
     input.autocomplete = 'off';
     input.maxLength = 100;
-    input.placeholder = index === 0 ? 'Vaše meno' : 'Meno účastníka';
+    input.placeholder = index === 0 ? 'Napr. Anna' : index === 1 ? 'Napr. Boris' : 'Meno účastníka';
     input.required = true;
-    input.value = oldNames[index] || '';
-    field.append(label, input);
+    input.value = values[index] || '';
+    field.append(head, input);
     participantsInputs.append(field);
   }
+  $('#add-participant-button').hidden = participantCount >= 8;
 }
 
 function setLobbyBusy(busy) {
   lobbyBusy = busy;
-  document.querySelectorAll('#create-room-form input, #create-room-form select, #create-room-form button, #join-room-form input, #join-room-form button, .lobby-tabs button')
-    .forEach((element) => { element.disabled = busy; });
+  document
+    .querySelectorAll(
+      '#create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-pin-form input, #join-pin-form button, .lobby-tabs button, .recent-item',
+    )
+    .forEach((element) => {
+      element.disabled = busy;
+    });
 }
 
 async function ensureUser(name = '') {
@@ -137,6 +313,7 @@ async function stopListening() {
   if (!channel) return;
   const oldChannel = channel;
   channel = undefined;
+  onlineParticipants.clear();
   await supabase.removeChannel(oldChannel);
 }
 
@@ -150,17 +327,109 @@ function setPhase(phase) {
   });
 }
 
+function renderPresence() {
+  const bar = $('#presence-bar');
+  if (!bar || !currentCase) return;
+  bar.replaceChildren();
+  for (const name of currentCase.participants || []) {
+    const isOnline = name === currentParticipant || onlineParticipants.has(name);
+    const item = document.createElement('span');
+    item.className = `presence-item${isOnline ? ' is-online' : ''}`;
+    const dot = document.createElement('span');
+    dot.className = 'presence-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = isOnline ? `${name} (aktívny)` : name;
+    item.append(dot, label);
+    bar.append(item);
+  }
+}
+
+function syncPresenceFromChannel() {
+  onlineParticipants.clear();
+  if (currentParticipant) onlineParticipants.add(currentParticipant);
+  if (typeof channel?.presenceState === 'function') {
+    const state = channel.presenceState();
+    for (const entries of Object.values(state || {})) {
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        if (typeof entry?.participant_name === 'string') {
+          onlineParticipants.add(entry.participant_name);
+        }
+      }
+    }
+  }
+  renderPresence();
+}
+
+function renderMemoryPanel() {
+  if (!currentCase) return;
+  const memory =
+    currentCase.case_memory && typeof currentCase.case_memory === 'object' && !Array.isArray(currentCase.case_memory)
+      ? currentCase.case_memory
+      : {};
+
+  const fillList = (selector, items, emptyText) => {
+    const el = $(selector);
+    el.replaceChildren();
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.className = 'memory-empty';
+      li.textContent = emptyText;
+      el.append(li);
+      return;
+    }
+    for (const text of items) {
+      const li = document.createElement('li');
+      li.textContent = text;
+      el.append(li);
+    }
+  };
+
+  fillList('#memory-facts', Array.isArray(memory.facts) ? memory.facts : [], 'Zatiaľ bez zaznamenaných faktov.');
+  const needsList =
+    memory.needs && typeof memory.needs === 'object' && !Array.isArray(memory.needs)
+      ? Object.entries(memory.needs).map(([name, value]) => {
+          const description = typeof value === 'string' ? value : JSON.stringify(value);
+          return `${name}: ${description}`;
+        })
+      : [];
+  fillList('#memory-needs', needsList, 'Zatiaľ bez zaznamenaných potrieb.');
+  fillList(
+    '#memory-questions',
+    Array.isArray(memory.open_questions) ? memory.open_questions : [],
+    'Žiadne otvorené otázky.',
+  );
+
+  const agreementLabels = {
+    pending: 'Čaká na potvrdenie',
+    accepted: 'Prijatá',
+    rejected: 'Odmietnutá',
+  };
+  const agreementItems = [...agreements.values()].map((ag, idx) => {
+    const firstLine = (ag.proposal_text || '').split(/\r?\n/)[0]?.trim() || 'Návrh dohody';
+    const preview = firstLine.length > 65 ? `${firstLine.slice(0, 62)}…` : firstLine;
+    return `Dohoda ${idx + 1} (${agreementLabels[ag.status] || ag.status}): ${preview}`;
+  });
+  fillList('#memory-agreements', agreementItems, 'Zatiaľ nebola navrhnutá žiadna dohoda.');
+}
+
 function renderCase(data) {
   currentCase = data;
-  sessionStorage.setItem(sessionCaseKey, JSON.stringify({
-    id: data.id,
-    case_code: data.case_code,
-    title: data.title,
-    participantName: currentParticipant,
-    participants: data.participants,
-    phase: data.phase,
-    pace_status: data.pace_status,
-  }));
+  safeStorageSet(
+    sessionStorage,
+    sessionCaseKey,
+    JSON.stringify({
+      id: data.id,
+      case_code: data.case_code,
+      title: data.title,
+      participantName: currentParticipant,
+      participants: data.participants,
+      phase: data.phase,
+      pace_status: data.pace_status,
+    }),
+  );
+  if (currentParticipant) saveRecentCase(data, currentParticipant);
   $('#case-title-display').textContent = data.title;
   $('#case-code-badge').textContent = data.case_code;
   $('#current-user').textContent = currentParticipant;
@@ -172,6 +441,55 @@ function renderCase(data) {
   $('#pace-indicator').dataset.pace = pace ? data.pace_status : 'unavailable';
   $('#tension-label').textContent = pace || 'Nedostupné';
   setPhase(data.phase);
+  renderPresence();
+  renderMemoryPanel();
+}
+
+function updateCooldownUI() {
+  const now = Date.now();
+  const medLeft = Math.max(0, Math.ceil((mediateCooldownUntil - now) / 1000));
+  const coachLeft = Math.max(0, Math.ceil((coachCooldownUntil - now) / 1000));
+
+  const medBtn = $('#mediate-button');
+  const medLabel = medBtn.querySelector('.mediator-label');
+  if (mediateInFlight) {
+    medBtn.disabled = true;
+    medLabel.textContent = 'Mediátor premýšľa…';
+  } else if (medLeft > 0) {
+    medBtn.disabled = true;
+    medLabel.textContent = `Zavolať mediátora (${medLeft} s)`;
+  } else {
+    medBtn.disabled = false;
+    medLabel.textContent = 'Zavolať mediátora';
+  }
+
+  const coachBtn = $('#coach-button');
+  const coachLabel = coachBtn.querySelector('.coach-label');
+  if (coachInFlight) {
+    coachBtn.disabled = true;
+    coachLabel.textContent = 'Kouč premýšľa…';
+  } else if (coachLeft > 0) {
+    coachBtn.disabled = true;
+    coachLabel.textContent = `Súkromný kouč (${coachLeft} s)`;
+  } else {
+    coachBtn.disabled = false;
+    coachLabel.textContent = 'Súkromný kouč';
+  }
+
+  if (medLeft === 0 && coachLeft === 0 && cooldownInterval) {
+    clearInterval(cooldownInterval);
+    cooldownInterval = undefined;
+  }
+}
+
+function startCooldown(kind, seconds) {
+  const target = Date.now() + Math.max(1, seconds) * 1000;
+  if (kind === 'mediate') mediateCooldownUntil = Math.max(mediateCooldownUntil, target);
+  else coachCooldownUntil = Math.max(coachCooldownUntil, target);
+  updateCooldownUI();
+  if (!cooldownInterval) {
+    cooldownInterval = setInterval(updateCooldownUI, 250);
+  }
 }
 
 function createSafetyCard() {
@@ -195,7 +513,8 @@ function createSafetyCard() {
     contacts.append(item);
   });
   const location = document.createElement('p');
-  location.textContent = 'Mimo EÚ kontaktujte miestne tiesňové služby. Linka pre ženy na Slovensku je bezplatná a dostupná nonstop.';
+  location.textContent =
+    'Mimo EÚ kontaktujte miestne tiesňové služby. Linka pre ženy na Slovensku je bezplatná a dostupná nonstop.';
   card.append(heading, notice, contacts, location);
   return card;
 }
@@ -209,34 +528,48 @@ function addAgreementControls(article, agreementId) {
     article.append(status);
     return;
   }
-  const labels = { pending: 'Čaká na potvrdenie', accepted: 'Dohoda je prijatá', rejected: 'Dohoda bola odmietnutá' };
+  const labels = {
+    pending: 'Čaká na potvrdenie všetkých účastníkov',
+    accepted: 'Dohoda je prijatá',
+    rejected: 'Dohoda bola odmietnutá',
+  };
   status.textContent = labels[agreement.status] || agreement.status;
   article.append(status);
-  const signatures = document.createElement('div');
+
+  const signatures = document.createElement('p');
   signatures.className = 'agreement-signatures';
-  for (const name of currentCase?.participants || []) {
+  const participants = currentCase?.participants || [];
+  participants.forEach((name, idx) => {
+    if (idx > 0) signatures.append(' · ');
     const accepted = agreement.accepted_by.includes(name);
-    const badge = document.createElement('span');
-    badge.className = `signature-badge${accepted ? ' is-accepted' : ''}`;
+    const span = document.createElement('span');
+    if (accepted) span.className = 'is-accepted';
     const state = accepted ? 'súhlasí' : agreement.status === 'pending' ? 'čaká sa' : 'nepotvrdené';
-    badge.textContent = `${name} · ${state}`;
-    signatures.append(badge);
-  }
+    span.textContent = `${name} (${state})`;
+    signatures.append(span);
+  });
   article.append(signatures);
+
   if (agreement.status !== 'pending') return;
   const controls = document.createElement('div');
   controls.className = 'agreement-actions';
-  for (const [label, accept] of [['Súhlasím s dohodou', true], ['Odmietnuť', false]]) {
+  for (const [label, accept] of [
+    ['Súhlasím s dohodou', true],
+    ['Odmietnuť', false],
+  ]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = accept ? 'button button-primary' : 'button button-quiet';
     button.textContent = label;
     button.disabled = accept && agreement.accepted_by.includes(currentParticipant);
     button.addEventListener('click', async () => {
-      controls.querySelectorAll('button').forEach((item) => { item.disabled = true; });
+      controls.querySelectorAll('button').forEach((item) => {
+        item.disabled = true;
+      });
       clearMessage(chatError);
       const { data, error } = await supabase.rpc('respond_to_agreement', {
-        p_agreement_id: agreementId, p_accept: accept,
+        p_agreement_id: agreementId,
+        p_accept: accept,
       });
       if (error) {
         showError(chatError, error);
@@ -246,7 +579,8 @@ function addAgreementControls(article, agreementId) {
       if (currentCase?.id !== agreement.case_id) return;
       agreements.set(agreementId, data);
       renderMessages();
-      await refreshCase().catch((error) => showError(loginError, error));
+      renderMemoryPanel();
+      await refreshCase().catch((err) => showError(currentCase ? chatError : loginError, err));
     });
     controls.append(button);
   }
@@ -264,22 +598,32 @@ function addAgreementControls(article, agreementId) {
 }
 
 function renderMessage(message) {
+  if (message.message_type === 'system') {
+    const notice = document.createElement('div');
+    notice.className = 'message-system';
+    notice.textContent = `${message.message} · ${timeFormatter.format(new Date(message.created_at))}`;
+    return notice;
+  }
+
   const article = document.createElement('article');
   const data = message.structured_data;
   const structured = data && typeof data === 'object' && !Array.isArray(data);
-  const isMediator = message.is_mediator || message.message_type === 'mediator'
-    || message.message_type === 'agreement' || structured;
-  article.className = `message${message.sender_id === currentUser?.id && !isMediator ? ' message-own' : ''}${isMediator ? ' message-mediator mediator-card' : ''}`;
+  const isMediatorCard =
+    message.is_mediator || message.message_type === 'mediator' || message.message_type === 'agreement' || structured;
+  const isAiMediator = message.is_mediator || message.message_type === 'mediator' || structured;
+  article.className = `message${message.sender_id === currentUser?.id && !isMediatorCard ? ' message-own' : ''}${isMediatorCard ? ' message-mediator mediator-card' : ''}`;
+
   const meta = document.createElement('div');
   meta.className = 'message-meta';
   const sender = document.createElement('strong');
-  sender.className = isMediator ? 'mediator-badge' : '';
-  sender.textContent = isMediator ? '✳ AI MEDIÁTOR' : message.sender_name;
+  sender.className = isAiMediator ? 'mediator-badge' : '';
+  sender.textContent = isAiMediator ? '✳ AI Mediátor' : message.sender_name;
   const time = document.createElement('time');
   time.className = 'message-time';
   time.dateTime = message.created_at;
   time.textContent = timeFormatter.format(new Date(message.created_at));
   meta.append(sender, time);
+
   const body = document.createElement('p');
   body.className = 'message-body';
   body.textContent = structured && typeof data.summary === 'string' ? data.summary : message.message;
@@ -291,23 +635,24 @@ function renderMessage(message) {
       return article;
     }
     if (Array.isArray(data.detected_patterns) && data.detected_patterns.length) {
-      const tags = document.createElement('div');
-      tags.className = 'pattern-tags';
-      data.detected_patterns.filter((item) => typeof item === 'string').forEach((item) => {
-        const tag = document.createElement('span');
-        tag.className = 'pattern-tag';
-        tag.textContent = item;
-        tags.append(tag);
-      });
-      meta.append(tags);
+      const cleanPatterns = data.detected_patterns.filter((item) => typeof item === 'string');
+      if (cleanPatterns.length) {
+        const patternLine = document.createElement('p');
+        patternLine.className = 'pattern-line';
+        const strong = document.createElement('strong');
+        strong.textContent = 'Všimnuté vzorce: ';
+        patternLine.append(strong, cleanPatterns.join(' · '));
+        article.append(patternLine);
+      }
     }
     if (Array.isArray(data.participant_perspectives) && data.participant_perspectives.length) {
-      const perspectives = data.participant_perspectives
-        .filter((item) => item && typeof item.name === 'string' && typeof item.underlying_need === 'string');
+      const perspectives = data.participant_perspectives.filter(
+        (item) => item && typeof item.name === 'string' && typeof item.underlying_need === 'string',
+      );
       if (perspectives.length) {
         const heading = document.createElement('p');
         heading.className = 'card-label';
-        heading.textContent = 'MOŽNÉ POTREBY ÚČASTNÍKOV';
+        heading.textContent = 'Možné potreby účastníkov';
         const grid = document.createElement('div');
         grid.className = 'needs-grid';
         perspectives.forEach((item) => {
@@ -328,7 +673,7 @@ function renderMessage(message) {
       box.className = 'reframe-box';
       const heading = document.createElement('p');
       heading.className = 'card-label';
-      heading.textContent = 'ODPORÚČANÝ JA-VÝROK';
+      heading.textContent = 'Odporúčaný Ja-výrok';
       const text = document.createElement('p');
       text.className = 'reframe-text';
       text.textContent = data.suggested_reframe;
@@ -344,6 +689,7 @@ function renderMessage(message) {
       article.append(box);
     }
   }
+
   const agreement = message.agreement_id && agreements.get(message.agreement_id);
   const proposal = agreement?.proposal_text || data?.agreement_proposal;
   if ((typeof proposal === 'string' && proposal) || message.agreement_id || message.message_type === 'agreement') {
@@ -355,11 +701,15 @@ function renderMessage(message) {
     if (typeof proposal === 'string' && proposal) {
       const list = document.createElement('ul');
       list.className = 'agreement-points';
-      proposal.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).forEach((line) => {
-        const item = document.createElement('li');
-        item.textContent = line.replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, '');
-        list.append(item);
-      });
+      proposal
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .forEach((line) => {
+          const item = document.createElement('li');
+          item.textContent = line.replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, '');
+          list.append(item);
+        });
       card.append(list);
     }
     if (message.agreement_id) addAgreementControls(card, message.agreement_id);
@@ -377,11 +727,13 @@ function renderMessage(message) {
 function renderMessages(newMessageId = null) {
   const nearBottom = messagesElement.scrollHeight - messagesElement.scrollTop - messagesElement.clientHeight < 100;
   const sorted = [...messages.values()].sort((a, b) => Number(a.id) - Number(b.id));
-  messagesElement.replaceChildren(...sorted.map((message) => {
-    const article = renderMessage(message);
-    if (String(message.id) === newMessageId) article.classList.add('is-new');
-    return article;
-  }));
+  messagesElement.replaceChildren(
+    ...sorted.map((message) => {
+      const node = renderMessage(message);
+      if (String(message.id) === newMessageId) node.classList.add('is-new');
+      return node;
+    }),
+  );
   $('#chat-empty').hidden = sorted.length > 0;
   if (nearBottom) messagesElement.scrollTop = messagesElement.scrollHeight;
 }
@@ -390,25 +742,35 @@ async function refreshCase() {
   if (!currentCase) return;
   const caseId = currentCase.id;
   const version = caseVersion;
-  const { data, error } = await supabase.from('conflict_cases')
-    .select('id, case_code, title, participants, phase, pace_status')
-    .eq('id', caseId).maybeSingle();
+  const { data, error } = await supabase
+    .from('conflict_cases')
+    .select('id, case_code, title, participants, phase, pace_status, case_memory')
+    .eq('id', caseId)
+    .maybeSingle();
   if (version !== caseVersion) return;
   if (error) showError(chatError, error);
   else if (data) renderCase(data);
   else {
+    removeRecentCase(caseId);
     await closeCase();
-    showError(loginError, new Error('Prípad už nie je dostupný.'));
+    showError(loginError, new Error('Prípad bol zmazaný alebo už nie je dostupný.'));
   }
 }
 
 async function openCase(caseId, user) {
   const version = ++caseVersion;
   const [caseResponse, memberResponse] = await Promise.all([
-    supabase.from('conflict_cases').select('id, case_code, title, participants, phase, pace_status')
-      .eq('id', caseId).maybeSingle(),
-    supabase.from('case_members').select('participant_name')
-      .eq('case_id', caseId).eq('user_id', user.id).maybeSingle(),
+    supabase
+      .from('conflict_cases')
+      .select('id, case_code, title, participants, phase, pace_status, case_memory')
+      .eq('id', caseId)
+      .maybeSingle(),
+    supabase
+      .from('case_members')
+      .select('participant_name')
+      .eq('case_id', caseId)
+      .eq('user_id', user.id)
+      .maybeSingle(),
   ]);
   if (version !== caseVersion) return;
   if (caseResponse.error) throw caseResponse.error;
@@ -421,7 +783,10 @@ async function openCase(caseId, user) {
   currentParticipant = memberResponse.data.participant_name;
   messages.clear();
   agreements.clear();
+  onlineParticipants.clear();
+  onlineParticipants.add(currentParticipant);
   renderCase(caseResponse.data);
+
   const pageUrl = new URL(window.location.href);
   if (pageUrl.searchParams.has('case')) {
     pageUrl.searchParams.delete('case');
@@ -442,23 +807,62 @@ async function openCase(caseId, user) {
     trimMessages();
     renderMessages(isNew ? id : null);
   };
-  channel = supabase.channel(`case:${caseId}`)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `case_id=eq.${caseId}` }, receiveMessage)
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `case_id=eq.${caseId}` }, receiveMessage)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'case_agreements', filter: `case_id=eq.${caseId}` }, ({ eventType, new: agreement, old }) => {
-      if (version !== caseVersion) return;
-      if (eventType === 'DELETE') agreements.delete(old.id);
-      else agreements.set(agreement.id, agreement);
-      renderMessages();
-    })
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conflict_cases', filter: `id=eq.${caseId}` }, () => {
-      if (version === caseVersion) void refreshCase().catch((error) => showError(loginError, error));
+
+  channel = supabase
+    .channel(`case:${caseId}`, { config: { presence: { key: user.id } } })
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `case_id=eq.${caseId}` },
+      receiveMessage,
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `case_id=eq.${caseId}` },
+      receiveMessage,
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'case_agreements', filter: `case_id=eq.${caseId}` },
+      ({ eventType, new: agreement, old }) => {
+        if (version !== caseVersion) return;
+        if (eventType === 'DELETE') agreements.delete(old.id);
+        else agreements.set(agreement.id, agreement);
+        renderMessages();
+        renderMemoryPanel();
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'conflict_cases', filter: `id=eq.${caseId}` },
+      () => {
+        if (version === caseVersion) {
+          void refreshCase().catch((err) => showError(currentCase ? chatError : loginError, err));
+        }
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'conflict_cases', filter: `id=eq.${caseId}` },
+      () => {
+        if (version === caseVersion) {
+          removeRecentCase(caseId);
+          void closeCase().then(() => {
+            showError(loginError, new Error('Tento prípad bol natrvalo zmazaný.'));
+          });
+        }
+      },
+    )
+    .on('presence', { event: 'sync' }, () => {
+      if (version === caseVersion) syncPresenceFromChannel();
     })
     .subscribe((status) => {
       if (version !== caseVersion) return;
       if (status === 'SUBSCRIBED') {
+        if (typeof channel?.track === 'function') {
+          void channel.track({ participant_name: currentParticipant });
+        }
         void loadCaseData(caseId, version).catch((error) => showError(chatError, error));
-        void refreshCase().catch((error) => showError(loginError, error));
+        void refreshCase().catch((err) => showError(currentCase ? chatError : loginError, err));
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         showError(chatError, new Error('Pripojenie k živému prípadu zlyhalo.'));
       }
@@ -470,10 +874,17 @@ async function loadCaseData(caseId, version) {
   const messageSnapshot = new Map(messages);
   const agreementSnapshot = new Map(agreements);
   const [messageResponse, agreementResponse] = await Promise.all([
-    supabase.from('chat_messages')
-      .select('id, case_id, sender_id, sender_name, message, is_mediator, message_type, structured_data, agreement_id, created_at')
-      .eq('case_id', caseId).order('id', { ascending: false }).limit(100),
-    supabase.from('case_agreements').select('id, case_id, proposal_text, accepted_by, status, created_at')
+    supabase
+      .from('chat_messages')
+      .select(
+        'id, case_id, sender_id, sender_name, message, is_mediator, message_type, structured_data, agreement_id, created_at',
+      )
+      .eq('case_id', caseId)
+      .order('id', { ascending: false })
+      .limit(100),
+    supabase
+      .from('case_agreements')
+      .select('id, case_id, proposal_text, accepted_by, status, created_at')
       .eq('case_id', caseId),
   ]);
   if (version !== caseVersion) return;
@@ -492,6 +903,7 @@ async function loadCaseData(caseId, version) {
   });
   trimMessages();
   renderMessages();
+  renderMemoryPanel();
 }
 
 function trimMessages() {
@@ -506,6 +918,11 @@ function closeCoach() {
   coachUse.hidden = true;
 }
 
+function closeMemoryPanel() {
+  memoryPanel.hidden = true;
+  memoryButton.setAttribute('aria-expanded', 'false');
+}
+
 function closeTimeout() {
   clearInterval(timeoutTimer);
   timeoutTimer = undefined;
@@ -514,14 +931,33 @@ function closeTimeout() {
   $('#timeout-button').focus();
 }
 
+function startTimeoutCountdown(minutes) {
+  selectedPauseMinutes = minutes;
+  document.querySelectorAll('.duration-button').forEach((btn) => {
+    btn.classList.toggle('is-selected', Number(btn.dataset.minutes) === minutes);
+  });
+  clearInterval(timeoutTimer);
+  const endsAt = Date.now() + minutes * 60_000;
+  const update = () => {
+    const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    $('#timeout-countdown').textContent = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
+    if (remaining === 0) closeTimeout();
+  };
+  update();
+  timeoutTimer = setInterval(update, 250);
+}
+
 async function closeCase() {
   caseVersion += 1;
   currentCase = undefined;
   currentParticipant = undefined;
   casePassword = undefined;
-  if (inviteDialog.open) inviteDialog.close();
-  sessionStorage.removeItem(sessionCaseKey);
+  for (const dialog of [inviteDialog, agreementDialog, exportDialog, deleteDialog]) {
+    if (dialog?.open) dialog.close();
+  }
+  safeStorageRemove(sessionStorage, sessionCaseKey);
   closeCoach();
+  closeMemoryPanel();
   if (!timeoutOverlay.hidden) closeTimeout();
   const stopping = stopListening();
   messages.clear();
@@ -531,9 +967,11 @@ async function closeCase() {
   modeSelect.value = 'auto';
   chatView.hidden = true;
   loginView.hidden = false;
+  renderRecentCases();
   await stopping;
 }
 
+/* Lobby Event Wiring */
 $('#tab-create').addEventListener('click', () => switchTab('create'));
 $('#tab-join').addEventListener('click', () => switchTab('join'));
 document.querySelector('.lobby-tabs').addEventListener('keydown', (event) => {
@@ -543,7 +981,74 @@ document.querySelector('.lobby-tabs').addEventListener('keydown', (event) => {
   switchTab(next);
   $(`#tab-${next}`).focus();
 });
-$('#participant-count').addEventListener('change', updateParticipants);
+
+$('#add-participant-button').addEventListener('click', () => {
+  if (participantCount >= 8) return;
+  participantCount += 1;
+  renderParticipantInputs();
+  const inputs = participantsInputs.querySelectorAll('input');
+  inputs[inputs.length - 1]?.focus();
+});
+
+$('#regenerate-password').addEventListener('click', () => {
+  const input = $('#create-password');
+  input.value = generateRoomPassword();
+  input.type = 'text';
+  $('#toggle-create-password').textContent = 'Skryť';
+});
+
+function bindPasswordToggle(buttonSelector, inputSelector) {
+  $(buttonSelector).addEventListener('click', () => {
+    const input = $(inputSelector);
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    $(buttonSelector).textContent = showing ? 'Zobraziť' : 'Skryť';
+  });
+}
+bindPasswordToggle('#toggle-create-password', '#create-password');
+bindPasswordToggle('#toggle-join-password', '#join-password');
+
+$('#clear-recent-button').addEventListener('click', () => {
+  safeStorageRemove(localStorage, recentCasesKey);
+  renderRecentCases();
+});
+
+/* Smart invite paste on Join tab */
+function parseInviteText(raw) {
+  const codeMatch = /\b(MED-[A-Fa-f0-9]{6})\b/i.exec(raw);
+  const pwMatch = /Heslo:\s*([^\r\n]+)/i.exec(raw);
+  return {
+    code: codeMatch ? codeMatch[1].toUpperCase() : '',
+    password: pwMatch ? pwMatch[1].trim() : '',
+  };
+}
+
+$('#join-case-code').addEventListener('paste', (event) => {
+  const pasted = event.clipboardData?.getData('text') || '';
+  const parsed = parseInviteText(pasted);
+  if (parsed.code && (parsed.password || pasted.trim().length > 10)) {
+    event.preventDefault();
+    $('#join-case-code').value = parsed.code;
+    if (parsed.password) {
+      $('#join-password').value = parsed.password;
+      $('#join-button').focus();
+    } else {
+      $('#join-password').focus();
+    }
+    resetJoinPreview();
+  }
+});
+
+function resetJoinPreview() {
+  previewCase = undefined;
+  selectedJoinName = '';
+  selectedJoinProtected = false;
+  rolePicker.hidden = true;
+  roleButtons.replaceChildren();
+  joinPinForm.hidden = true;
+  joinPinInput.value = '';
+}
+
 headerMoreToggle.addEventListener('click', () => {
   const expanded = headerMoreToggle.getAttribute('aria-expanded') === 'true';
   headerMoreToggle.setAttribute('aria-expanded', String(!expanded));
@@ -557,7 +1062,10 @@ document.addEventListener('keydown', (event) => {
     headerMoreToggle.focus();
   }
 });
-updateParticipants();
+
+$('#create-password').value = generateRoomPassword();
+renderParticipantInputs();
+renderRecentCases();
 
 createForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -568,28 +1076,41 @@ createForm.addEventListener('submit', async (event) => {
     const names = [...participantsInputs.querySelectorAll('input')].map((input) => input.value.trim());
     const title = $('#create-title').value.trim();
     const password = $('#create-password').value;
+    const creatorPin = $('#create-pin').value.trim();
     if (names.some((name) => !name) || new Set(names).size !== names.length) {
       throw new Error('Zadajte jedinečné mená všetkých účastníkov.');
     }
     if (new TextEncoder().encode(password).length > 72) {
       throw new Error('Heslo môže mať najviac 72 bajtov.');
     }
+    if (creatorPin && (creatorPin.length < 4 || creatorPin.length > 12)) {
+      throw new Error('Osobný PIN musí mať 4 až 12 znakov.');
+    }
     const user = await ensureUser(names[0]);
-    const { data, error } = await supabase.rpc('create_conflict_case', {
+    const rpcPayload = {
       p_title: title,
       p_password: password,
       p_participants: names,
       p_creator_name: names[0],
-    });
+      ...(creatorPin ? { p_creator_pin: creatorPin } : {}),
+    };
+    const { data, error } = await supabase.rpc('create_conflict_case', rpcPayload);
     if (error) throw error;
     try {
       await openCase(data.id, user);
-      if (currentCase?.id === data.id) casePassword = password;
+      if (currentCase?.id === data.id) {
+        casePassword = password;
+        showNotice('Miestnosť je pripravená. Kliknutím na kód hore skopírujete pozvánku pre druhú stranu.');
+      }
     } catch {
-      throw new Error(`Prípad bol vytvorený s kódom ${data.case_code}, ale nepodarilo sa ho otvoriť. Použite kód a heslo na opätovný vstup.`);
+      throw new Error(
+        `Prípad bol vytvorený s kódom ${data.case_code}, ale nepodarilo sa ho otvoriť. Použite kód a heslo na opätovný vstup.`,
+      );
     }
     createForm.reset();
-    updateParticipants();
+    participantCount = 2;
+    $('#create-password').value = generateRoomPassword();
+    renderParticipantInputs([]);
   } catch (error) {
     showError(loginError, error);
   } finally {
@@ -597,58 +1118,74 @@ createForm.addEventListener('submit', async (event) => {
   }
 });
 
-joinForm.addEventListener('input', () => {
-  previewCase = undefined;
-  rolePicker.hidden = true;
-  roleButtons.replaceChildren();
-});
+joinForm.addEventListener('input', resetJoinPreview);
+
 joinForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (lobbyBusy) return;
   clearMessage(loginError);
   setLobbyBusy(true);
-  rolePicker.hidden = true;
+  resetJoinPreview();
   try {
-    const code = $('#join-case-code').value.trim().toUpperCase();
+    const rawCode = $('#join-case-code').value.trim();
+    const extracted = parseInviteText(rawCode);
+    const code = (extracted.code || rawCode).toUpperCase();
+    if (!/^MED-[A-F0-9]{6}$/.test(code)) {
+      throw new Error('Zadajte platný kód prípadu vo formáte MED-A1B2C3.');
+    }
+    $('#join-case-code').value = code;
+    if (extracted.password && !$('#join-password').value) {
+      $('#join-password').value = extracted.password;
+    }
     const password = $('#join-password').value;
     const user = await ensureUser();
     const { data, error } = await supabase.rpc('join_conflict_case', {
-      p_case_code: code, p_password: password,
+      p_case_code: code,
+      p_password: password,
     });
     if (error) throw error;
+
     previewCase = { data, user, code, password };
+    const occupiedSet = new Set(Array.isArray(data.occupied_names) ? data.occupied_names : []);
+    const protectedSet = new Set(Array.isArray(data.protected_names) ? data.protected_names : []);
+    $('#join-case-heading').textContent = data.title;
+
     roleButtons.replaceChildren();
     data.participants.forEach((name) => {
       const role = document.createElement('button');
       role.type = 'button';
       role.className = 'role-button';
       const roleName = document.createElement('strong');
-      roleName.textContent = `Vstúpiť ako ${name}`;
-      role.append(roleName);
-      role.addEventListener('click', async () => {
+      roleName.textContent = name;
+      const statusParts = [];
+      if (occupiedSet.has(name)) statusParts.push('Aktívne');
+      else statusParts.push('Voľné');
+      if (protectedSet.has(name)) statusParts.push('Chránené PIN');
+      const roleMeta = document.createElement('span');
+      roleMeta.className = 'role-meta';
+      roleMeta.textContent = statusParts.join(' · ');
+      role.append(roleName, roleMeta);
+      role.addEventListener('click', () => {
         if (lobbyBusy) return;
-        setLobbyBusy(true);
         clearMessage(loginError);
-        roleButtons.querySelectorAll('button').forEach((item) => { item.disabled = true; });
-        try {
-          if (!previewCase) throw new Error('Najprv overte kód a heslo prípadu.');
-          const joiningCase = previewCase;
-          const { error: joinError } = await supabase.rpc('join_conflict_case', {
-            p_case_code: previewCase.code, p_password: previewCase.password, p_participant_name: name,
-          });
-          if (joinError) throw joinError;
-          await openCase(joiningCase.data.id, joiningCase.user);
-          if (currentCase?.id === joiningCase.data.id) casePassword = joiningCase.password;
-          previewCase = undefined;
-          joinForm.reset();
-          rolePicker.hidden = true;
-        } catch (joinError) {
-          showError(loginError, joinError);
-          previewCase = undefined;
-          rolePicker.hidden = true;
-        } finally {
-          setLobbyBusy(false);
-        }
+        selectedJoinName = name;
+        selectedJoinProtected = protectedSet.has(name);
+        roleButtons.querySelectorAll('.role-button').forEach((btn) => {
+          btn.classList.toggle('is-selected', btn === role);
+        });
+        $('#join-pin-title').textContent = selectedJoinProtected
+          ? `Meno ${name} je chránené osobným PIN kódom`
+          : `Vstúpiť ako ${name}`;
+        $('#join-pin-label').textContent = selectedJoinProtected
+          ? 'Zadajte svoj osobný PIN'
+          : 'Voliteľný osobný PIN (4–12 znakov)';
+        $('#join-pin-hint').textContent = selectedJoinProtected
+          ? 'Pre vstup pod týmto menom zadajte PIN nastavený pri prvom prihlásení.'
+          : 'Môžete nastaviť PIN na ochranu svojho mena, alebo nechať pole prázdne a vstúpiť ihneď.';
+        joinPinInput.required = selectedJoinProtected;
+        joinPinInput.value = '';
+        joinPinForm.hidden = false;
+        joinPinInput.focus();
       });
       roleButtons.append(role);
     });
@@ -660,34 +1197,93 @@ joinForm.addEventListener('submit', async (event) => {
   }
 });
 
+$('#join-pin-cancel').addEventListener('click', () => {
+  selectedJoinName = '';
+  selectedJoinProtected = false;
+  joinPinForm.hidden = true;
+  joinPinInput.value = '';
+  roleButtons.querySelectorAll('.role-button').forEach((btn) => btn.classList.remove('is-selected'));
+});
+
+joinPinForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (lobbyBusy || !previewCase || !selectedJoinName) return;
+  clearMessage(loginError);
+  const pin = joinPinInput.value.trim();
+  if (selectedJoinProtected && !pin) {
+    showError(loginError, new Error('Zadajte osobný PIN pre zvolené meno.'));
+    joinPinInput.focus();
+    return;
+  }
+  if (pin && (pin.length < 4 || pin.length > 12)) {
+    showError(loginError, new Error('Osobný PIN musí mať 4 až 12 znakov.'));
+    joinPinInput.focus();
+    return;
+  }
+  setLobbyBusy(true);
+  try {
+    const joiningCase = previewCase;
+    const rpcPayload = {
+      p_case_code: joiningCase.code,
+      p_password: joiningCase.password,
+      p_participant_name: selectedJoinName,
+      ...(pin ? { p_participant_pin: pin } : {}),
+    };
+    const { error: joinError } = await supabase.rpc('join_conflict_case', rpcPayload);
+    if (joinError) throw joinError;
+    await openCase(joiningCase.data.id, joiningCase.user);
+    if (currentCase?.id === joiningCase.data.id) casePassword = joiningCase.password;
+    resetJoinPreview();
+    joinForm.reset();
+  } catch (joinError) {
+    showError(loginError, joinError);
+    if (joinError?.message === 'Invalid personal PIN') {
+      joinPinInput.select();
+    }
+  } finally {
+    setLobbyBusy(false);
+  }
+});
+
+/* Mediator & Messaging */
 async function invokeMediator(body) {
   const { data, error } = await supabase.functions.invoke('mediate', { body });
   if (error) {
-    throw new Error(await mediatorErrorMessage(error));
+    const parsed = await parseMediatorError(error);
+    const err = new Error(parsed.message);
+    err.retryAfter = parsed.retryAfter;
+    throw err;
   }
   if (!data?.ok) throw new Error(data?.error || 'Mediátor nevrátil platnú odpoveď.');
   return data;
 }
 
 async function mediate(userQuestion = '') {
-  if (!currentCase) return;
+  if (!currentCase || mediateInFlight || Date.now() < mediateCooldownUntil) return;
   const version = caseVersion;
-  const button = $('#mediate-button');
-  button.disabled = true;
-  button.querySelector('.mediator-label').textContent = 'Mediátor premýšľa…';
+  mediateInFlight = true;
+  updateCooldownUI();
   clearMessage(chatError);
   try {
     await invokeMediator({ caseId: currentCase.id, action: 'mediate', mode: modeSelect.value, userQuestion });
-    if (version === caseVersion) showNotice('Vstup mediátora bol pridaný do rozhovoru.');
+    startCooldown('mediate', 20);
+    if (version === caseVersion) {
+      await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
+      showNotice('Vstup mediátora bol pridaný do rozhovoru.');
+    }
   } catch (error) {
+    if (error?.retryAfter > 0) startCooldown('mediate', error.retryAfter);
     if (version === caseVersion) showError(chatError, error);
   } finally {
-    button.disabled = false;
-    button.querySelector('.mediator-label').textContent = 'Zavolať mediátora';
+    mediateInFlight = false;
+    updateCooldownUI();
   }
 }
 
-$('#mediate-button').addEventListener('click', () => { void mediate(); });
+$('#mediate-button').addEventListener('click', () => {
+  void mediate();
+});
+
 $('#message-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   clearMessage(chatError);
@@ -707,12 +1303,14 @@ $('#message-form').addEventListener('submit', async (event) => {
   button.disabled = true;
   try {
     const { error } = await supabase.from('chat_messages').insert({
-      case_id: currentCase.id, sender_id: currentUser.id, message,
+      case_id: currentCase.id,
+      sender_id: currentUser.id,
+      message,
     });
     if (error) throw error;
     if (version !== caseVersion) return;
     if (messageInput.value.trim() === message) messageInput.value = '';
-    await loadCaseData(currentCase.id, version);
+    await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
     if (version !== caseVersion) return;
     if (mentionsMediator) await mediate(userQuestion);
   } catch (error) {
@@ -722,6 +1320,7 @@ $('#message-form').addEventListener('submit', async (event) => {
     if (version === caseVersion) messageInput.focus();
   }
 });
+
 messageInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
@@ -730,7 +1329,7 @@ messageInput.addEventListener('keydown', (event) => {
 });
 
 $('#coach-button').addEventListener('click', async () => {
-  if (!currentCase) return;
+  if (!currentCase || coachInFlight || Date.now() < coachCooldownUntil) return;
   const draft = messageInput.value.trim();
   if (!draft) {
     showError(chatError, new Error('Najprv napíšte návrh správy, ktorý chcete súkromne skonzultovať.'));
@@ -738,8 +1337,8 @@ $('#coach-button').addEventListener('click', async () => {
     return;
   }
   const version = caseVersion;
-  const button = $('#coach-button');
-  button.disabled = true;
+  coachInFlight = true;
+  updateCooldownUI();
   clearMessage(chatError);
   coachDrawer.hidden = false;
   coachUse.hidden = true;
@@ -747,8 +1346,12 @@ $('#coach-button').addEventListener('click', async () => {
   coachResult.textContent = 'Kouč premýšľa nad vašou správou…';
   try {
     const data = await invokeMediator({
-      caseId: currentCase.id, action: 'private_coach', mode: 'reframe', draftMessage: draft,
+      caseId: currentCase.id,
+      action: 'private_coach',
+      mode: 'reframe',
+      draftMessage: draft,
     });
+    startCooldown('coach', 5);
     if (version !== caseVersion || coachDrawer.hidden) return;
     if (typeof data.coaching?.summary !== 'string' || typeof data.coaching?.suggested_reframe !== 'string') {
       throw new Error('Kouč nevrátil platný návrh.');
@@ -769,14 +1372,17 @@ $('#coach-button').addEventListener('click', async () => {
     if (data.coaching.safety_alert === true) coachResult.append(createSafetyCard());
     coachUse.hidden = !coachSuggestion;
   } catch (error) {
+    if (error?.retryAfter > 0) startCooldown('coach', error.retryAfter);
     if (version === caseVersion && !coachDrawer.hidden) {
       coachResult.textContent = '';
       showError(chatError, error);
     }
   } finally {
-    button.disabled = false;
+    coachInFlight = false;
+    updateCooldownUI();
   }
 });
+
 $('#coach-close').addEventListener('click', closeCoach);
 coachUse.addEventListener('click', () => {
   if (!coachSuggestion) return;
@@ -785,6 +1391,80 @@ coachUse.addEventListener('click', () => {
   messageInput.focus();
 });
 
+/* Case Memory Panel */
+memoryButton.addEventListener('click', () => {
+  const opening = memoryPanel.hidden;
+  memoryPanel.hidden = !opening;
+  memoryButton.setAttribute('aria-expanded', String(opening));
+  if (opening) renderMemoryPanel();
+});
+$('#memory-close').addEventListener('click', closeMemoryPanel);
+
+/* Custom Agreement Proposal */
+$('#propose-agreement-button').addEventListener('click', () => {
+  if (!currentCase) return;
+  $('#agreement-form').reset();
+  clearMessage($('#agreement-error'));
+  agreementDialog.showModal();
+  $('#agreement-proposal-input').focus();
+});
+$('#agreement-cancel').addEventListener('click', () => agreementDialog.close());
+$('#agreement-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!currentCase) return;
+  const text = $('#agreement-proposal-input').value.trim();
+  if (text.length < 5) {
+    showError($('#agreement-error'), new Error('Návrh dohody musí mať aspoň 5 znakov.'));
+    return;
+  }
+  const version = caseVersion;
+  const button = $('#agreement-submit');
+  button.disabled = true;
+  clearMessage($('#agreement-error'));
+  try {
+    const { data, error } = await supabase.rpc('propose_agreement', {
+      p_case_id: currentCase.id,
+      p_proposal_text: text,
+    });
+    if (error) throw error;
+    if (version !== caseVersion) return;
+    if (data?.id) agreements.set(data.id, data);
+    agreementDialog.close();
+    await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
+    showNotice('Váš návrh dohody bol pridaný na spoločné hlasovanie.');
+  } catch (error) {
+    showError($('#agreement-error'), error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/* Invite & Clipboard */
+async function writeClipboardText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand when iframe Permissions-Policy blocks async clipboard.
+    }
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.append(textarea);
+  textarea.select();
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+
 async function copyInvite(password) {
   if (!currentCase) return;
   const { case_code: code } = currentCase;
@@ -792,13 +1472,17 @@ async function copyInvite(password) {
   const dialogVersion = inviteVersion;
   clearMessage(chatError);
   try {
-    if (!navigator.clipboard?.writeText) throw new Error('Kopírovanie nie je v tomto prehliadači dostupné.');
     const url = `${window.location.origin}${window.location.pathname}?case=${encodeURIComponent(code)}`;
-    await navigator.clipboard.writeText(`Pozvánka do mediačného prípadu\nOdkaz: ${url}\nKód prípadu: ${code}\nHeslo: ${password}`);
+    const inviteText = `Pozvánka do mediačného prípadu\nOdkaz: ${url}\nKód prípadu: ${code}\nHeslo: ${password}`;
+    const copied = await writeClipboardText(inviteText);
     if (version !== caseVersion || dialogVersion !== inviteVersion) return;
     casePassword = password;
     if (inviteDialog.open) inviteDialog.close();
-    showNotice('Pozvánka bola skopírovaná. Obsahuje heslo, preto ju zdieľajte iba bezpečnou cestou.');
+    if (copied) {
+      showNotice('Pozvánka bola skopírovaná. Obsahuje heslo, preto ju zdieľajte iba bezpečnou cestou.');
+    } else {
+      showNotice(`Zdieľajte kód ${code} a heslo „${password}“ bezpečnou cestou.`);
+    }
   } catch (error) {
     if (version === caseVersion && dialogVersion === inviteVersion) {
       showError(inviteDialog.open ? $('#invite-error') : chatError, error);
@@ -822,6 +1506,7 @@ $('#copy-invite-button').addEventListener('click', () => {
   inviteDialog.showModal();
   $('#invite-password').focus();
 });
+
 $('#invite-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!currentCase) return;
@@ -836,7 +1521,8 @@ $('#invite-form').addEventListener('submit', async (event) => {
   clearMessage($('#invite-error'));
   try {
     const { data, error } = await supabase.rpc('join_conflict_case', {
-      p_case_code: currentCase.case_code, p_password: password,
+      p_case_code: currentCase.case_code,
+      p_password: password,
     });
     if (error) throw error;
     if (!data || data.id !== caseId) throw new Error('Prípad sa nepodarilo overiť.');
@@ -858,6 +1544,7 @@ $('#invite-form').addEventListener('submit', async (event) => {
     }
   }
 });
+
 $('#invite-copy').addEventListener('click', () => {
   if (verifiedInvitePassword) void copyInvite(verifiedInvitePassword);
 });
@@ -868,28 +1555,50 @@ inviteDialog.addEventListener('close', () => {
   $('#invite-password').value = '';
 });
 
+/* Enhanced Pause (1 / 3 / 5 min + optional chat announcement) */
 $('#timeout-button').addEventListener('click', () => {
-  const endsAt = Date.now() + 60_000;
+  pauseAnnounced = false;
+  $('#timeout-notify').disabled = false;
+  $('#timeout-notify').textContent = 'Oznámiť prestávku v chate';
+  $('#timeout-hint').textContent = 'Táto prestávka je viditeľná iba vám.';
   timeoutOverlay.hidden = false;
   chatView.inert = true;
-  const update = () => {
-    const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-    $('#timeout-countdown').textContent = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
-    if (remaining === 0) closeTimeout();
-  };
-  update();
-  timeoutTimer = setInterval(update, 250);
+  startTimeoutCountdown(selectedPauseMinutes);
   $('#timeout-close').focus();
 });
-$('#timeout-close').addEventListener('click', closeTimeout);
-timeoutOverlay.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeTimeout();
-  if (event.key === 'Tab') {
-    event.preventDefault();
-    $('#timeout-close').focus();
+
+document.querySelectorAll('.duration-button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    startTimeoutCountdown(Number(btn.dataset.minutes) || 1);
+  });
+});
+
+$('#timeout-notify').addEventListener('click', async () => {
+  if (!currentCase || pauseAnnounced) return;
+  const button = $('#timeout-notify');
+  button.disabled = true;
+  try {
+    const { error } = await supabase.rpc('announce_pause', {
+      p_case_id: currentCase.id,
+      p_minutes: selectedPauseMinutes,
+    });
+    if (error) throw error;
+    pauseAnnounced = true;
+    button.textContent = 'Prestávka bola oznámená';
+    $('#timeout-hint').textContent = 'Ostatní účastníci v rozhovore vedia, že si dávate krátku pauzu.';
+    await loadCaseData(currentCase.id, caseVersion);
+  } catch {
+    button.disabled = false;
+    $('#timeout-hint').textContent = 'Oznámenie sa nepodarilo odoslať, prestávka pokračuje lokálne.';
   }
 });
 
+$('#timeout-close').addEventListener('click', closeTimeout);
+timeoutOverlay.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeTimeout();
+});
+
+/* Export Minutes (Markdown + Safe Printable PDF) */
 function markdownText(value) {
   return String(value).replace(/[\\`*_{}[\]()#+.!|<>~-]/g, '\\$&');
 }
@@ -899,12 +1608,19 @@ function markdownInline(value) {
 }
 
 function markdownQuote(value) {
-  return String(value).split(/\r\n?|\n/).map((line) => `> ${markdownText(line)}`).join('\n');
+  return String(value)
+    .split(/\r\n?|\n/)
+    .map((line) => `> ${markdownText(line)}`)
+    .join('\n');
 }
 
 async function loadExportMessages(caseId) {
-  const newest = await supabase.from('chat_messages').select('id')
-    .eq('case_id', caseId).order('id', { ascending: false }).limit(1);
+  const newest = await supabase
+    .from('chat_messages')
+    .select('id')
+    .eq('case_id', caseId)
+    .order('id', { ascending: false })
+    .limit(1);
   if (newest.error) throw newest.error;
   if (!newest.data.length) return [];
 
@@ -912,9 +1628,13 @@ async function loadExportMessages(caseId) {
   const allMessages = [];
   let cursor;
   while (true) {
-    let query = supabase.from('chat_messages')
+    let query = supabase
+      .from('chat_messages')
       .select('id, sender_name, message, created_at, structured_data')
-      .eq('case_id', caseId).lte('id', maximumId).order('id', { ascending: true }).limit(500);
+      .eq('case_id', caseId)
+      .lte('id', maximumId)
+      .order('id', { ascending: true })
+      .limit(500);
     if (cursor !== undefined) query = query.gt('id', cursor);
     const { data, error } = await query;
     if (error) throw error;
@@ -930,9 +1650,13 @@ async function loadConfirmedAgreements(caseId) {
   const result = [];
   let cursor;
   while (true) {
-    let query = supabase.from('case_agreements')
-      .select('id, proposal_text, accepted_by').eq('case_id', caseId).eq('status', 'accepted')
-      .order('id', { ascending: true }).limit(500);
+    let query = supabase
+      .from('case_agreements')
+      .select('id, proposal_text, accepted_by')
+      .eq('case_id', caseId)
+      .eq('status', 'accepted')
+      .order('id', { ascending: true })
+      .limit(500);
     if (cursor !== undefined) query = query.gt('id', cursor);
     const { data, error } = await query;
     if (error) throw error;
@@ -945,8 +1669,10 @@ async function loadConfirmedAgreements(caseId) {
 }
 
 function createMinutes(caseData, allMessages, confirmedAgreements) {
-  const memory = caseData.case_memory && typeof caseData.case_memory === 'object'
-    && !Array.isArray(caseData.case_memory) ? caseData.case_memory : {};
+  const memory =
+    caseData.case_memory && typeof caseData.case_memory === 'object' && !Array.isArray(caseData.case_memory)
+      ? caseData.case_memory
+      : {};
   const lines = [
     `# Zápisnica: ${markdownInline(caseData.title)}`,
     '',
@@ -962,11 +1688,13 @@ function createMinutes(caseData, allMessages, confirmedAgreements) {
     else values.forEach((value) => lines.push(`- ${markdownInline(value)}`));
   };
   appendList('Fakty', Array.isArray(memory.facts) ? memory.facts : []);
-  const needs = memory.needs && typeof memory.needs === 'object' && !Array.isArray(memory.needs)
-    ? Object.entries(memory.needs).map(([name, value]) => {
-      const description = typeof value === 'string' ? value : JSON.stringify(value);
-      return `${name}: ${description}`;
-    }) : [];
+  const needs =
+    memory.needs && typeof memory.needs === 'object' && !Array.isArray(memory.needs)
+      ? Object.entries(memory.needs).map(([name, value]) => {
+          const description = typeof value === 'string' ? value : JSON.stringify(value);
+          return `${name}: ${description}`;
+        })
+      : [];
   appendList('Potreby', needs);
   appendList('Otvorené otázky', Array.isArray(memory.open_questions) ? memory.open_questions : []);
   lines.push('', '## Potvrdené dohody', '');
@@ -1005,7 +1733,9 @@ function createMinutes(caseData, allMessages, confirmedAgreements) {
       );
       if (perspectives.length) {
         lines.push('**Možné potreby:**');
-        perspectives.forEach((item) => lines.push(`- ${markdownInline(item.name)}: ${markdownInline(item.underlying_need)}`));
+        perspectives.forEach((item) =>
+          lines.push(`- ${markdownInline(item.name)}: ${markdownInline(item.underlying_need)}`),
+        );
         lines.push('');
       }
     }
@@ -1019,51 +1749,217 @@ function createMinutes(caseData, allMessages, confirmedAgreements) {
   return lines.join('\n');
 }
 
-$('#export-button').addEventListener('click', async () => {
+function printMinutesAsPdf(caseData, allMessages, confirmedAgreements) {
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.append(iframe);
+
+  const doc = iframe.contentDocument;
+  const win = iframe.contentWindow;
+  if (!doc || !win) {
+    iframe.remove();
+    throw new Error('Tlač nie je v tomto prehliadači dostupná.');
+  }
+
+  const style = doc.createElement('style');
+  style.textContent = `
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 32px; line-height: 1.55; font-size: 13px; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    h2 { font-size: 15px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #cbd5e1; }
+    h3 { font-size: 13px; margin: 14px 0 4px; color: #334155; }
+    p, li { margin: 4px 0; }
+    .meta { color: #475569; font-size: 12px; margin-bottom: 18px; }
+    .entry { margin: 10px 0; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 6px; page-break-inside: avoid; }
+    .entry-head { font-size: 11px; color: #475569; font-weight: 600; margin-bottom: 4px; }
+    .entry-body { white-space: pre-wrap; }
+    @media print { body { margin: 16mm; } }
+  `;
+  doc.head.append(style);
+  doc.title = `Zapisnica-${caseData.case_code}`;
+
+  const el = (tag, text, className = '') => {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  doc.body.append(
+    el('h1', `Zápisnica: ${caseData.title}`),
+    el(
+      'p',
+      `Kód prípadu: ${caseData.case_code} · Dátum exportu: ${new Date().toLocaleString('sk-SK')} · Účastníci: ${caseData.participants.join(', ')}`,
+      'meta',
+    ),
+  );
+
+  const memory =
+    caseData.case_memory && typeof caseData.case_memory === 'object' && !Array.isArray(caseData.case_memory)
+      ? caseData.case_memory
+      : {};
+  doc.body.append(el('h2', 'Pamäť prípadu'));
+  const appendList = (title, items) => {
+    doc.body.append(el('h3', title));
+    const ul = doc.createElement('ul');
+    if (!items.length) ul.append(el('li', 'Nie sú zaznamenané.'));
+    else items.forEach((v) => ul.append(el('li', v)));
+    doc.body.append(ul);
+  };
+  appendList('Fakty', Array.isArray(memory.facts) ? memory.facts : []);
+  const needs =
+    memory.needs && typeof memory.needs === 'object' && !Array.isArray(memory.needs)
+      ? Object.entries(memory.needs).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      : [];
+  appendList('Potreby', needs);
+  appendList('Otvorené otázky', Array.isArray(memory.open_questions) ? memory.open_questions : []);
+
+  doc.body.append(el('h2', 'Potvrdené dohody'));
+  if (!confirmedAgreements.length) {
+    doc.body.append(el('p', 'Zatiaľ nie sú potvrdené žiadne dohody.'));
+  } else {
+    confirmedAgreements.forEach((ag, index) => {
+      const box = el('div', undefined, 'entry');
+      box.append(
+        el('div', `Dohoda ${index + 1} · Potvrdili: ${ag.accepted_by.join(', ')}`, 'entry-head'),
+        el('div', ag.proposal_text, 'entry-body'),
+      );
+      doc.body.append(box);
+    });
+  }
+
+  doc.body.append(el('h2', 'História konverzácie'));
+  if (!allMessages.length) {
+    doc.body.append(el('p', 'Zatiaľ nie sú žiadne správy.'));
+  } else {
+    allMessages.forEach((msg) => {
+      const box = el('div', undefined, 'entry');
+      box.append(
+        el('div', `${new Date(msg.created_at).toLocaleString('sk-SK')} · ${msg.sender_name}`, 'entry-head'),
+        el('div', msg.message, 'entry-body'),
+      );
+      doc.body.append(box);
+    });
+  }
+
+  const cleanup = () => setTimeout(() => iframe.remove(), 500);
+  win.addEventListener('afterprint', cleanup, { once: true });
+  win.focus();
+  win.print();
+  setTimeout(() => {
+    if (iframe.isConnected) iframe.remove();
+  }, 60_000);
+}
+
+async function runExport(format) {
   if (!currentCase) return;
   const caseId = currentCase.id;
   const version = caseVersion;
-  const button = $('#export-button');
-  button.disabled = true;
+  const buttons = exportDialog.querySelectorAll('button');
+  buttons.forEach((b) => {
+    b.disabled = true;
+  });
   clearMessage(chatError);
   try {
     const [caseResponse, allMessages, confirmedAgreements] = await Promise.all([
-      supabase.from('conflict_cases').select('title, case_code, participants, case_memory')
-        .eq('id', caseId).maybeSingle(),
+      supabase
+        .from('conflict_cases')
+        .select('title, case_code, participants, case_memory')
+        .eq('id', caseId)
+        .maybeSingle(),
       loadExportMessages(caseId),
       loadConfirmedAgreements(caseId),
     ]);
     if (caseResponse.error) throw caseResponse.error;
     if (!caseResponse.data) throw new Error('Prípad už nie je dostupný.');
     if (version !== caseVersion) return;
-    const minutes = createMinutes(caseResponse.data, allMessages, confirmedAgreements);
-    const url = URL.createObjectURL(new Blob([minutes], { type: 'text/markdown;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Zapisnica-${caseResponse.data.case_code}.md`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showNotice('Zápis bol exportovaný.');
+
+    exportDialog.close();
+    if (format === 'pdf') {
+      printMinutesAsPdf(caseResponse.data, allMessages, confirmedAgreements);
+      showNotice('Otvoril sa dialóg tlače — zvoľte „Uložiť ako PDF“.');
+    } else {
+      const minutes = createMinutes(caseResponse.data, allMessages, confirmedAgreements);
+      const url = URL.createObjectURL(new Blob([minutes], { type: 'text/markdown;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Zapisnica-${caseResponse.data.case_code}.md`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showNotice('Zápisnica v Markdown formáte bola stiahnutá.');
+    }
   } catch (error) {
+    if (exportDialog.open) exportDialog.close();
     if (version === caseVersion) showError(chatError, error);
+  } finally {
+    buttons.forEach((b) => {
+      b.disabled = false;
+    });
+  }
+}
+
+$('#export-button').addEventListener('click', () => {
+  if (!currentCase) return;
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
+  exportDialog.showModal();
+});
+$('#export-pdf-button').addEventListener('click', () => {
+  void runExport('pdf');
+});
+$('#export-md-button').addEventListener('click', () => {
+  void runExport('md');
+});
+$('#export-cancel').addEventListener('click', () => exportDialog.close());
+
+/* Permanent Case Deletion */
+$('#delete-case-button').addEventListener('click', () => {
+  if (!currentCase) return;
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
+  clearMessage($('#delete-error'));
+  deleteDialog.showModal();
+});
+$('#delete-cancel').addEventListener('click', () => deleteDialog.close());
+$('#delete-confirm').addEventListener('click', async () => {
+  if (!currentCase) return;
+  const caseId = currentCase.id;
+  const button = $('#delete-confirm');
+  button.disabled = true;
+  clearMessage($('#delete-error'));
+  try {
+    const { error } = await supabase.rpc('delete_conflict_case', { p_case_id: caseId });
+    if (error) throw error;
+    removeRecentCase(caseId);
+    deleteDialog.close();
+    await closeCase();
+    showError(loginError, new Error('Prípad bol natrvalo zmazaný.'));
+  } catch (error) {
+    showError($('#delete-error'), error);
   } finally {
     button.disabled = false;
   }
 });
+
 $('#logout-button').addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   void closeCase().catch((error) => showError(loginError, error));
 });
 
 supabase.auth.onAuthStateChange((_event, session) => {
   if (!session && currentCase) void closeCase().catch((error) => showError(loginError, error));
 });
+
 const invitedCase = new URLSearchParams(window.location.search).get('case');
 if (invitedCase !== null) {
   switchTab('join');
   $('#join-case-code').value = invitedCase;
   $('#join-password').focus();
 }
-const storedCase = sessionStorage.getItem(sessionCaseKey);
+
+const storedCase = safeStorageGet(sessionStorage, sessionCaseKey);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let savedCaseId;
 if (storedCase) {
@@ -1074,10 +1970,11 @@ if (storedCase) {
     if (uuidPattern.test(storedCase)) savedCaseId = storedCase;
   }
   if (!savedCaseId) {
-    sessionStorage.removeItem(sessionCaseKey);
+    safeStorageRemove(sessionStorage, sessionCaseKey);
     showError(loginError, new Error('Uložený prípad sa nepodarilo obnoviť.'));
   }
 }
+
 if (savedCaseId && invitedCase === null) {
   setLobbyBusy(true);
   void (async () => {
@@ -1085,12 +1982,12 @@ if (savedCaseId && invitedCase === null) {
       const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
       if (!data.session?.user) {
-        sessionStorage.removeItem(sessionCaseKey);
+        safeStorageRemove(sessionStorage, sessionCaseKey);
         return;
       }
       await openCase(savedCaseId, data.session.user);
     } catch (error) {
-      if (error instanceof CaseUnavailableError) sessionStorage.removeItem(sessionCaseKey);
+      if (error instanceof CaseUnavailableError) safeStorageRemove(sessionStorage, sessionCaseKey);
       showError(loginError, error);
     } finally {
       setLobbyBusy(false);

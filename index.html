@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#080c14" />
     <meta name="description" content="Bezpečný priestor pre vedený rozhovor a riešenie konfliktov." />
+    <meta property="og:title" content="Mediačný priestor" />
+    <meta property="og:description" content="Bezpečný priestor pre vedený rozhovor a riešenie konfliktov." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>Mediačný priestor</title>
   </head>
   <body>
@@ -12,84 +17,123 @@
       <section id="login-view" class="login-view" aria-labelledby="login-title">
         <div class="login-intro">
           <div class="brand-mark" aria-hidden="true">✳</div>
-          <p class="eyebrow">PRIESTOR PRE POROZUMENIE</p>
+          <p class="eyebrow">Priestor pre porozumenie</p>
           <h1 id="login-title">Mediačný priestor</h1>
-          <p class="intro-copy">Každý príbeh má viac pohľadov. Vytvorte si priestor, v ktorom ich môžete pokojne vypočuť.</p>
+          <p class="intro-copy">Každý príbeh má viac pohľadov. Založte si súkromnú miestnosť za pár sekúnd a postupujte vlastným tempom.</p>
           <div class="intro-note">
             <span aria-hidden="true">✦</span>
-            <p><strong>Rozhovor s rešpektom</strong><br />Postupujte vlastným tempom s podporou AI mediátora.</p>
+            <p><strong>Jednoduchý vstup bez registrácie</strong><br />Heslo vygenerujeme za vás. Pozvánku pošlete jedným kliknutím a meno si môžete uzamknúť vlastným PIN kódom.</p>
           </div>
         </div>
 
         <div class="lobby-column">
-        <div class="lobby-card">
-          <div class="lobby-heading">
-            <p class="eyebrow">ZAČNITE TU</p>
-            <h2>Vitajte v priestore</h2>
-            <p>Vytvorte nový prípad alebo sa pripojte k existujúcemu.</p>
-          </div>
-          <div class="lobby-tabs" role="tablist" aria-label="Spôsob vstupu">
-            <button id="tab-create" type="button" role="tab" aria-selected="true" aria-controls="create-panel">Založiť nový prípad</button>
-            <button id="tab-join" type="button" role="tab" aria-selected="false" aria-controls="join-panel" tabindex="-1">Vstúpiť do prípadu</button>
-          </div>
-          <div id="create-panel" role="tabpanel" aria-labelledby="tab-create">
-            <form id="create-room-form" class="lobby-form">
-              <div class="field">
-                <label for="create-title">Názov témy</label>
-                <input id="create-title" type="text" minlength="2" maxlength="100" placeholder="Napr. Dohoda o spoločnom bývaní" required />
+          <div class="lobby-card">
+            <div id="recent-cases" class="recent-cases" hidden>
+              <div class="recent-header">
+                <p class="eyebrow">Nedávne rozhovory</p>
+                <button id="clear-recent-button" class="text-link" type="button">Vyčistiť</button>
               </div>
-              <div class="field">
-                <label for="create-password">Heslo prípadu</label>
-                <input id="create-password" type="password" autocomplete="new-password" placeholder="Zvoľte heslo pre účastníkov" required />
-                <span class="field-hint">Heslo zdieľajte s účastníkmi bezpečnou cestou. Pozvánka obsahuje aj heslo.</span>
-              </div>
-              <div class="field">
-                <label for="participant-count">Počet účastníkov</label>
-                <select id="participant-count">
-                  <option value="2">2 účastníci</option>
-                  <option value="3">3 účastníci</option>
-                  <option value="4">4 účastníci</option>
-                  <option value="5">5 účastníkov</option>
-                  <option value="6">6 účastníkov</option>
-                  <option value="7">7 účastníkov</option>
-                  <option value="8">8 účastníkov</option>
-                </select>
-              </div>
-              <fieldset class="participants-fieldset">
-                <legend>Účastníci rozhovoru</legend>
-                <div id="participants-inputs" class="participants-inputs"></div>
-                <p class="field-hint">Prvý účastník je zakladateľ prípadu. Každé meno musí byť jedinečné.</p>
-              </fieldset>
-              <button id="create-button" class="button button-primary full-width" type="submit">Vytvoriť prípad <span aria-hidden="true">→</span></button>
-            </form>
-          </div>
-          <div id="join-panel" role="tabpanel" aria-labelledby="tab-join" hidden>
-            <form id="join-room-form" class="lobby-form">
-              <div class="field">
-                <label for="join-case-code">Kód prípadu</label>
-                <input id="join-case-code" type="text" autocomplete="off" placeholder="MED-A1B2C3" pattern="[Mm][Ee][Dd]-[A-Fa-f0-9]{6}" maxlength="10" required />
-              </div>
-              <div class="field">
-                <label for="join-password">Heslo prípadu</label>
-                <input id="join-password" type="password" autocomplete="current-password" placeholder="Zadajte heslo prípadu" required />
-              </div>
-              <button id="join-button" class="button button-primary full-width" type="submit">Pokračovať <span aria-hidden="true">→</span></button>
-            </form>
-            <div id="join-role-picker" class="role-picker" aria-live="polite" hidden>
-              <p class="eyebrow">KROK 2</p>
-              <h3>Vyberte svoje meno</h3>
-              <div id="join-role-buttons" class="role-buttons"></div>
+              <div id="recent-cases-list" class="recent-list"></div>
             </div>
+
+            <div class="lobby-heading">
+              <h2>Začnite rozhovor</h2>
+              <p>Vytvorte novú miestnosť alebo vložte kód z pozvánky.</p>
+            </div>
+
+            <div class="lobby-tabs" role="tablist" aria-label="Spôsob vstupu">
+              <button id="tab-create" type="button" role="tab" aria-selected="true" aria-controls="create-panel">Nový rozhovor</button>
+              <button id="tab-join" type="button" role="tab" aria-selected="false" aria-controls="join-panel" tabindex="-1">Pripojiť sa</button>
+            </div>
+
+            <div id="create-panel" role="tabpanel" aria-labelledby="tab-create">
+              <form id="create-room-form" class="lobby-form">
+                <div class="field">
+                  <label for="create-title">O čom sa chcete rozprávať?</label>
+                  <input id="create-title" type="text" minlength="2" maxlength="100" placeholder="Napr. Dohoda o spoločnom bývaní" required />
+                </div>
+
+                <fieldset class="participants-fieldset">
+                  <div class="fieldset-header">
+                    <legend>Účastníci</legend>
+                    <button id="add-participant-button" class="text-link" type="button">+ Pridať ďalšieho</button>
+                  </div>
+                  <div id="participants-inputs" class="participants-inputs"></div>
+                  <p class="field-hint">Prvé meno patrí vám. Mená musia byť jedinečné (2 až 8 účastníkov).</p>
+                </fieldset>
+
+                <div class="field">
+                  <div class="label-row">
+                    <label for="create-password">Heslo miestnosti</label>
+                    <button id="regenerate-password" class="text-link" type="button">Vygenerovať iné</button>
+                  </div>
+                  <div class="input-with-action">
+                    <input id="create-password" type="text" autocomplete="new-password" placeholder="Heslo pre všetkých účastníkov" required />
+                    <button id="toggle-create-password" class="input-action" type="button" aria-label="Skryť alebo zobraziť heslo">Skryť</button>
+                  </div>
+                  <span class="field-hint">Pripravené heslo môžete hneď použiť alebo si zadať vlastné.</span>
+                </div>
+
+                <details class="pin-disclosure">
+                  <summary>Chrániť moje meno osobným PIN kódom (voliteľné)</summary>
+                  <div class="field pin-field">
+                    <label for="create-pin">Osobný PIN (4–12 znakov)</label>
+                    <input id="create-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Napr. 2580" />
+                    <span class="field-hint">Zabráni tomu, aby niekto s heslom miestnosti vstúpil pod vaším menom.</span>
+                  </div>
+                </details>
+
+                <button id="create-button" class="button button-primary full-width" type="submit">Vytvoriť miestnosť <span aria-hidden="true">→</span></button>
+              </form>
+            </div>
+
+            <div id="join-panel" role="tabpanel" aria-labelledby="tab-join" hidden>
+              <form id="join-room-form" class="lobby-form">
+                <div class="field">
+                  <label for="join-case-code">Kód prípadu alebo celá pozvánka</label>
+                  <input id="join-case-code" type="text" autocomplete="off" placeholder="MED-A1B2C3 (alebo vložte pozvánku)" required />
+                  <span class="field-hint">Ak vložíte celý text pozvánky, kód aj heslo sa doplnia automaticky.</span>
+                </div>
+                <div class="field">
+                  <label for="join-password">Heslo miestnosti</label>
+                  <div class="input-with-action">
+                    <input id="join-password" type="password" autocomplete="current-password" placeholder="Zadajte heslo miestnosti" required />
+                    <button id="toggle-join-password" class="input-action" type="button" aria-label="Zobraziť alebo skryť heslo">Zobraziť</button>
+                  </div>
+                </div>
+                <button id="join-button" class="button button-primary full-width" type="submit">Overiť miestnosť <span aria-hidden="true">→</span></button>
+              </form>
+
+              <div id="join-role-picker" class="role-picker" aria-live="polite" hidden>
+                <p class="eyebrow">Krok 2 · Vyberte svoje meno</p>
+                <h3 id="join-case-heading">Kto vstupuje do rozhovoru?</h3>
+                <div id="join-role-buttons" class="role-buttons"></div>
+
+                <form id="join-pin-form" class="pin-confirm-box" hidden>
+                  <p id="join-pin-title" class="pin-confirm-title"></p>
+                  <div class="field">
+                    <label id="join-pin-label" for="join-pin-input">Osobný PIN</label>
+                    <input id="join-pin-input" type="password" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="4–12 znakov" />
+                    <span id="join-pin-hint" class="field-hint"></span>
+                  </div>
+                  <div class="pin-confirm-actions">
+                    <button id="join-pin-cancel" class="button button-quiet" type="button">Späť</button>
+                    <button id="join-pin-submit" class="button button-primary" type="submit">Vstúpiť do miestnosti</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <p id="login-error" class="error-message" role="alert" hidden></p>
           </div>
-          <p id="login-error" class="error-message" role="alert" hidden></p>
-        </div>
-        <aside class="trust-bar" aria-label="Informácie o súkromí">
-          <ul>
-            <li><span aria-hidden="true">🔒</span><span>Izolované miestnosti chránené heslom. Každý, kto pozná heslo a kód, môže prevziať meno iného účastníka.</span></li>
-            <li><span aria-hidden="true">🧹</span><span>Automatické mazanie neaktívnych prípadov po 30 dňoch zatiaľ nie je zavedené.</span></li>
-            <li><span aria-hidden="true">⚕️</span><span>AI mediátor je komunikačný pomocník, nenahrádza odbornú terapiu ani právne poradenstvo.</span></li>
-          </ul>
-        </aside>
+
+          <aside class="trust-bar" aria-label="Informácie o súkromí">
+            <ul>
+              <li>Izolované miestnosti s voliteľnou ochranou vášho mena osobným PIN kódom.</li>
+              <li>Neaktívne prípady sa automaticky čistia po 30 dňoch a miestnosť môžete kedykoľvek natrvalo zmazať.</li>
+              <li>AI mediátor je komunikačný pomocník, nenahrádza odbornú terapiu ani právne poradenstvo.</li>
+            </ul>
+          </aside>
         </div>
       </section>
 
@@ -98,26 +142,33 @@
           <div class="case-identity">
             <div class="brand-mark brand-mark-small" aria-hidden="true">✳</div>
             <div class="case-details">
-              <p class="eyebrow">MEDIAČNÝ PRIESTOR</p>
+              <p class="eyebrow">Mediačný priestor</p>
               <h1 id="case-title-display"></h1>
-              <div class="case-badges">
+              <div class="case-meta-line">
                 <button id="copy-invite-button" class="invite-button" type="button" title="Skopírovať pozvánku vrátane hesla">
-                  <span id="case-code-badge" class="case-code"></span><span class="invite-label">Pozvať partnera</span>
+                  <span id="case-code-badge" class="case-code"></span>
+                  <span class="invite-sep" aria-hidden="true">·</span>
+                  <span class="invite-label">Pozvať</span>
                 </button>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <span id="current-user" class="user-meta"></span>
               </div>
             </div>
           </div>
+
           <div class="header-actions">
-            <button id="timeout-button" class="button button-subtle" type="button">◷ <span>Pauza</span></button>
+            <button id="memory-button" class="button button-subtle" type="button" aria-expanded="false" aria-controls="memory-panel">Pamäť</button>
+            <button id="timeout-button" class="button button-subtle" type="button">Pauza</button>
             <div class="header-more">
               <button id="header-more-toggle" class="button button-subtle header-more-toggle" type="button" aria-label="Ďalšie možnosti prípadu" aria-expanded="false" aria-controls="header-more-content">⋯</button>
               <div id="header-more-content" class="header-more-content">
-                <div id="pace-indicator" class="pace-pill" data-pace="calm" role="status">
-                  <span>Tempo rozhovoru</span><strong id="tension-label">Pokojné tempo</strong>
+                <div id="pace-indicator" class="pace-status" data-pace="calm" role="status">
+                  <span class="pace-caption">Tempo</span>
+                  <strong id="tension-label">Pokojné tempo</strong>
                 </div>
-                <span id="current-user" class="user-badge"></span>
-                <button id="export-button" class="button button-subtle" type="button" aria-label="Exportovať zápis" title="Exportovať zápis">↓ <span>Zápis</span></button>
-                <button id="logout-button" class="button button-subtle" type="button" aria-label="Odísť" title="Odísť"><span class="logout-icon" aria-hidden="true">↪</span><span>Odísť</span></button>
+                <button id="export-button" class="button button-subtle" type="button" aria-label="Exportovať zápis" title="Exportovať zápis">Zápis</button>
+                <button id="delete-case-button" class="button button-subtle button-danger-subtle" type="button" aria-label="Zmazať prípad" title="Natrvalo zmazať prípad">Zmazať</button>
+                <button id="logout-button" class="button button-subtle" type="button" aria-label="Odísť" title="Odísť">Odísť</button>
               </div>
             </div>
           </div>
@@ -132,23 +183,59 @@
           </ol>
         </nav>
 
+        <section id="memory-panel" class="memory-panel" aria-labelledby="memory-panel-title" hidden>
+          <div class="memory-panel-inner">
+            <div class="memory-header">
+              <div>
+                <p class="eyebrow">Priebežný prehľad</p>
+                <h2 id="memory-panel-title">Pamäť prípadu</h2>
+              </div>
+              <button id="memory-close" class="icon-button" type="button" aria-label="Zavrieť pamäť prípadu">×</button>
+            </div>
+            <div class="memory-grid">
+              <div class="memory-column">
+                <h3>Zaznamenané fakty</h3>
+                <ul id="memory-facts" class="memory-list"></ul>
+              </div>
+              <div class="memory-column">
+                <h3>Možné potreby</h3>
+                <ul id="memory-needs" class="memory-list"></ul>
+              </div>
+              <div class="memory-column">
+                <h3>Otvorené otázky</h3>
+                <ul id="memory-questions" class="memory-list"></ul>
+              </div>
+              <div class="memory-column">
+                <h3>Dohody</h3>
+                <ul id="memory-agreements" class="memory-list"></ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <div class="conversation">
           <div class="conversation-heading">
-            <div><p class="eyebrow">SPOLOČNÝ ROZHOVOR</p><h2>Priestor pre dialóg</h2></div>
-            <span class="conversation-note">Hovorte otvorene a s rešpektom</span>
+            <div>
+              <p class="eyebrow">Spoločný rozhovor</p>
+              <h2>Priestor pre dialóg</h2>
+            </div>
+            <div id="presence-bar" class="presence-bar" aria-label="Účastníci v miestnosti"></div>
           </div>
           <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
           <div id="chat-empty" class="chat-empty">
             <span class="empty-icon" aria-hidden="true">✧</span>
             <h3>Každý rozhovor sa začína prvým krokom</h3>
-            <p>Napíšte, čo by ste chceli povedať, alebo požiadajte mediátora o pomoc.</p>
+            <p>Napíšte, čo by ste chceli povedať, požiadajte mediátora o pomoc alebo navrhnite vlastnú dohodu.</p>
           </div>
         </div>
 
         <footer class="chat-dock">
           <section id="coach-drawer" class="coach-drawer" aria-labelledby="coach-title" hidden>
             <div class="drawer-header">
-              <div><p class="privacy-badge">SÚKROMNÁ KONZULTÁCIA – VIDÍTE IBA VY</p><h2 id="coach-title">Súkromný kouč</h2></div>
+              <div>
+                <p class="privacy-note">Súkromná konzultácia · Vidíte iba vy</p>
+                <h2 id="coach-title">Súkromný kouč</h2>
+              </div>
               <button id="coach-close" class="icon-button" type="button" aria-label="Zavrieť súkromného kouča">×</button>
             </div>
             <p class="drawer-note">Tento návrh sa nezobrazí ostatným, pokiaľ ho sami neodošlete.</p>
@@ -161,17 +248,17 @@
             <label class="sr-only" for="message-input">Vaša správa</label>
             <textarea id="message-input" name="message" rows="2" maxlength="2000" placeholder="Napíšte svoju správu alebo oslovte @mediator…" required></textarea>
             <div class="composer-actions">
-              <span>Enter odošle · Shift + Enter pridá riadok</span>
-              <div>
-                <button id="coach-button" class="button button-quiet" type="button">✧ Súkromný kouč</button>
+              <span>Enter odošle · Shift + Enter nový riadok</span>
+              <div class="composer-buttons">
+                <button id="coach-button" class="button button-quiet" type="button"><span class="coach-label">Súkromný kouč</span></button>
                 <button id="send-button" class="button button-primary" type="submit">Odoslať <span aria-hidden="true">↑</span></button>
               </div>
             </div>
           </form>
           <div class="mediator-actions">
-            <button id="mediate-button" class="button button-mediator" type="button">✳ <span class="mediator-label">Zavolať mediátora</span></button>
+            <button id="mediate-button" class="button button-mediator" type="button"><span aria-hidden="true">✳</span> <span class="mediator-label">Zavolať mediátora</span></button>
             <div class="mediator-tools">
-              <label for="mediator-mode-select">Nástroje</label>
+              <label for="mediator-mode-select">Režim</label>
               <select id="mediator-mode-select">
                 <option value="auto" selected>Automaticky</option>
                 <option value="facilitate">Facilitovať</option>
@@ -181,6 +268,7 @@
                 <option value="agreement">Navrhnúť dohodu</option>
               </select>
             </div>
+            <button id="propose-agreement-button" class="button button-quiet" type="button">Navrhnúť dohodu</button>
           </div>
         </footer>
       </section>
@@ -189,30 +277,88 @@
     <div id="timeout-overlay" class="timeout-overlay" hidden>
       <section class="timeout-dialog" role="dialog" aria-modal="true" aria-labelledby="timeout-title" aria-describedby="timeout-description">
         <div class="breathing-orb" aria-hidden="true">✳</div>
-        <p class="eyebrow">CHVÍĽA PRE SEBA</p>
+        <p class="eyebrow">Chvíľa pre seba</p>
         <h2 id="timeout-title">Doprajte si nádych</h2>
-        <p id="timeout-description">Nadýchnite sa nosom, na chvíľu zadržte dych a pomaly vydýchnite. Zopakujte vlastným tempom.</p>
+        <p id="timeout-description">Nadýchnite sa nosom, na chvíľu zadržte dych a pomaly vydýchnite. Pokračujte vlastným tempom.</p>
+        <div class="timeout-durations" role="group" aria-label="Dĺžka prestávky">
+          <button type="button" class="duration-button is-selected" data-minutes="1">1 min</button>
+          <button type="button" class="duration-button" data-minutes="3">3 min</button>
+          <button type="button" class="duration-button" data-minutes="5">5 min</button>
+        </div>
         <p id="timeout-countdown" class="timeout-countdown" aria-live="off">01:00</p>
-        <p class="timeout-hint">Táto prestávka je viditeľná iba vám.</p>
-        <button id="timeout-close" class="button button-quiet" type="button">Ukončiť prestávku</button>
+        <p id="timeout-hint" class="timeout-hint">Táto prestávka je viditeľná iba vám.</p>
+        <div class="timeout-actions">
+          <button id="timeout-notify" class="button button-quiet" type="button">Oznámiť prestávku v chate</button>
+          <button id="timeout-close" class="button button-primary" type="button">Ukončiť prestávku</button>
+        </div>
       </section>
     </div>
-    <dialog id="invite-dialog" class="invite-dialog" aria-labelledby="invite-title" aria-describedby="invite-description">
+
+    <dialog id="invite-dialog" class="modal-dialog" aria-labelledby="invite-title" aria-describedby="invite-description">
       <form id="invite-form" class="lobby-form">
         <h2 id="invite-title">Skopírovať pozvánku</h2>
-        <p id="invite-description">Po obnovení stránky zadajte heslo prípadu. Pozvánka bude obsahovať aj heslo, preto ju zdieľajte iba bezpečnou cestou.</p>
+        <p id="invite-description">Po obnovení stránky zadajte heslo miestnosti. Pozvánka bude obsahovať aj heslo, preto ju zdieľajte iba bezpečnou cestou.</p>
         <div class="field">
-          <label for="invite-password">Heslo prípadu</label>
+          <label for="invite-password">Heslo miestnosti</label>
           <input id="invite-password" type="password" autocomplete="current-password" required />
         </div>
         <p id="invite-error" class="error-message" role="alert" hidden></p>
-        <div class="invite-actions">
+        <div class="modal-actions">
           <button id="invite-cancel" class="button button-quiet" type="button">Zrušiť</button>
           <button id="invite-verify" class="button button-primary" type="submit">Overiť heslo</button>
           <button id="invite-copy" class="button button-primary" type="button" hidden>Skopírovať pozvánku</button>
         </div>
       </form>
     </dialog>
+
+    <dialog id="agreement-dialog" class="modal-dialog" aria-labelledby="agreement-dialog-title">
+      <form id="agreement-form" class="lobby-form">
+        <h2 id="agreement-dialog-title">Vlastný návrh dohody</h2>
+        <p class="modal-subtitle">Napíšte konkrétne a uskutočniteľné body (každý bod na nový riadok). Ostatní účastníci ich budú môcť potvrdiť alebo navrhnúť úpravu.</p>
+        <div class="field">
+          <label for="agreement-proposal-input">Body dohody</label>
+          <textarea id="agreement-proposal-input" rows="5" minlength="5" maxlength="4000" placeholder="Napr.&#10;O dôležitých výdavkoch sa dohodneme vopred.&#10;V nedeľu večer si vyhradíme 20 minút na spoločné plánovanie." required></textarea>
+        </div>
+        <p id="agreement-error" class="error-message" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button id="agreement-cancel" class="button button-quiet" type="button">Zrušiť</button>
+          <button id="agreement-submit" class="button button-primary" type="submit">Odoslať na hlasovanie</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="export-dialog" class="modal-dialog" aria-labelledby="export-dialog-title">
+      <div class="lobby-form">
+        <h2 id="export-dialog-title">Exportovať zápisnicu</h2>
+        <p class="modal-subtitle">Zápisnica obsahuje pamäť prípadu, potvrdené dohody a verejnú históriu rozhovoru (bez súkromných konzultácií).</p>
+        <div class="export-choices">
+          <button id="export-pdf-button" class="export-option" type="button">
+            <strong>Uložiť ako PDF / Tlačiť</strong>
+            <span>Prehľadne formátovaný dokument vhodný na uloženie alebo tlač.</span>
+          </button>
+          <button id="export-md-button" class="export-option" type="button">
+            <strong>Stiahnuť Markdown (.md)</strong>
+            <span>Čistý textový formát vhodný na ďalšie spracovanie alebo archiváciu.</span>
+          </button>
+        </div>
+        <div class="modal-actions">
+          <button id="export-cancel" class="button button-quiet" type="button">Zavrieť</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="delete-dialog" class="modal-dialog" aria-labelledby="delete-dialog-title">
+      <div class="lobby-form">
+        <h2 id="delete-dialog-title">Natrvalo zmazať prípad?</h2>
+        <p class="modal-subtitle">Táto akcia nenávratne odstráni všetky správy, pamäť prípadu aj dohody pre všetkých účastníkov.</p>
+        <p id="delete-error" class="error-message" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button id="delete-cancel" class="button button-quiet" type="button">Zrušiť</button>
+          <button id="delete-confirm" class="button button-danger" type="button">Natrvalo zmazať</button>
+        </div>
+      </div>
+    </dialog>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
