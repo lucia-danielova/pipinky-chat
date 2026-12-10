@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 3000",
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
     "build": "vite build",
     "lint": "eslint src",
     "format": "prettier --write src index.html",
@@ -18,8 +19,12 @@
     "@capacitor/android": "^7.0.0",
     "@capacitor/core": "^7.0.0",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@google/genai": "^3.8.0",
     "@supabase/supabase-js": "^2.0.0",
-    "firebase": "^13.4.0"
+    "@types/express": "^5.0.6",
+    "express": "^5.3.0",
+    "firebase": "^13.4.0",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0",

@@ -1,6 +1,15 @@
 import { createFirebaseClient } from './firebase-backend.js';
 import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from './invite-link.js';
 import { parseMediatorError } from './mediator-error.js';
+import {
+  PERIMETER_STICKERS,
+  STICKERS_BY_ID,
+  STICKER_PACKS,
+  describeStickerMessage,
+  encodeStickerMessage,
+  getStickerUrl,
+  parseStickerMessage,
+} from './stickers.js';
 import conflictVortexBg from './assets/images/conflict_vortex_bg_1796518956610.jpg';
 import harmonyWavesBg from './assets/images/harmony_waves_bg_1796518972792.jpg';
 import './styles.css';
@@ -39,17 +48,21 @@ function setGoogleButtonLabel(label) {
 function resetAuthPrompt() {
   const heading = $('#auth-heading');
   const promptText = $('#auth-prompt-text');
-  if (heading) heading.textContent = 'Prihláste sa a začnite';
-  if (promptText) promptText.textContent = 'Jeden klik cez Google — žiadne heslá ani zložité nastavovanie.';
-  setGoogleButtonLabel('Pokračovať cez Google');
+  if (heading) heading.textContent = 'Začni chat za pár sekúnd';
+  if (promptText) {
+    promptText.textContent = 'Prihlás sa jedným klikom cez Google a hneď môžeš písať — jednoducho ako na WhatsAppe.';
+  }
+  setGoogleButtonLabel('Začať cez Google');
 }
 
 function setAuthInvitePrompt() {
   const heading = $('#auth-heading');
   const promptText = $('#auth-prompt-text');
-  if (heading) heading.textContent = 'Pozvánka do rozhovoru';
-  if (promptText) promptText.textContent = 'Prihláste sa cez Google a hneď vstúpite priamo do miestnosti.';
-  setGoogleButtonLabel('Prihlásiť sa a vstúpiť');
+  if (heading) heading.textContent = 'Pozvánka do chatu';
+  if (promptText) {
+    promptText.textContent = 'Stačí jeden klik cez Google a hneď sa spojíš priamo do chatu.';
+  }
+  setGoogleButtonLabel('Vstúpiť cez Google');
 }
 
 function defaultCreatorName(user = currentUser) {
@@ -119,11 +132,16 @@ const inviteDialog = $('#invite-dialog');
 const agreementDialog = $('#agreement-dialog');
 const exportDialog = $('#export-dialog');
 const deleteDialog = $('#delete-dialog');
+const analyzeDialog = $('#analyze-dialog');
+const stickerDrawer = $('#sticker-drawer');
+const stickerButton = $('#sticker-button');
 const modeSelect = $('#mediator-mode-select');
 const headerMoreToggle = $('#header-more-toggle');
 
 const sessionCaseKey = 'mediation-active-case';
 const recentCasesKey = 'mediation-recent-cases-v1';
+const proModeStorageKey = 'pipinky-pro-mode-v1';
+const perimeterStickersKey = 'pipinky-perimeter-stickers-v1';
 const safetyNotice = 'Možné ohrozenie: uprednostnite bezpečie. Pri bezprostrednom nebezpečenstve kontaktujte miestne tiesňové služby.';
 const timeFormatter = new Intl.DateTimeFormat('sk-SK', { hour: '2-digit', minute: '2-digit' });
 const passwordWords = ['pokoj', 'most', 'cesta', 'slovo', 'dohoda', 'ticho', 'svetlo', 'dovera', 'krok', 'voda'];
@@ -152,6 +170,10 @@ let cooldownInterval;
 let shareBarDismissed = false;
 let shareBarPinnedOpen = false;
 let manualChatMood = null;
+let proModeEnabled = false;
+let perimeterStickersEnabled = true;
+let activeStickerPackId = STICKER_PACKS[0].id;
+let stickerSending = false;
 let copyLabelResetTimer;
 let inlineCopyResetTimer;
 const onlineParticipants = new Set();
@@ -557,6 +579,7 @@ function renderCase(data) {
   $('#case-title-display').textContent = data.title;
   $('#case-code-badge').textContent = data.case_code;
   $('#current-user').textContent = currentParticipant;
+  updateRoomSubtitle();
   const pace = {
     calm: 'Pokojné tempo',
     active: 'Aktívne tempo',
@@ -567,6 +590,7 @@ function renderCase(data) {
   setPhase(data.phase);
   renderPresence();
   renderMemoryPanel();
+  renderCoachAgreements();
   updateChatMood();
 }
 
@@ -577,6 +601,7 @@ function updateCooldownUI() {
 
   const medBtn = $('#mediate-button');
   const medLabel = medBtn.querySelector('.mediator-label');
+  medBtn.classList.toggle('is-thinking', Boolean(mediateInFlight));
   if (mediateInFlight) {
     medBtn.disabled = true;
     medLabel.textContent = 'Mediátor premýšľa…';
@@ -678,8 +703,10 @@ function addAgreementControls(article, agreementId) {
   if (agreement.status !== 'pending') return;
   const controls = document.createElement('div');
   controls.className = 'agreement-actions';
+  const acceptedCount = Array.isArray(agreement.accepted_by) ? agreement.accepted_by.length : 0;
+  const totalCount = Math.max(acceptedCount, (currentCase?.participants || []).length || 2);
   for (const [label, accept] of [
-    ['Súhlasím s dohodou', true],
+    [`✓ Súhlasím (${acceptedCount}/${totalCount})`, true],
     ['Odmietnuť', false],
   ]) {
     const button = document.createElement('button');
@@ -706,6 +733,7 @@ function addAgreementControls(article, agreementId) {
       agreements.set(agreementId, data);
       renderMessages();
       renderMemoryPanel();
+      renderCoachAgreements();
       await refreshCase().catch((err) => showError(currentCase ? chatError : loginError, err));
     });
     controls.append(button);
@@ -713,7 +741,7 @@ function addAgreementControls(article, agreementId) {
   const suggest = document.createElement('button');
   suggest.type = 'button';
   suggest.className = 'button button-quiet';
-  suggest.textContent = 'Navrhnúť úpravu';
+  suggest.textContent = 'Upraviť návrh';
   suggest.addEventListener('click', () => {
     if (!messageInput.value.trim()) messageInput.value = 'Navrhujem upraviť dohodu: ';
     showNotice('Napíšte a odošlite svoju navrhovanú úpravu do rozhovoru.');
@@ -721,6 +749,28 @@ function addAgreementControls(article, agreementId) {
   });
   controls.insertBefore(suggest, controls.lastElementChild);
   article.append(controls);
+}
+
+function avatarColorClass(name) {
+  const list = currentCase?.participants || [];
+  const idx = list.indexOf(name);
+  if (idx >= 0) return `msg-avatar-${idx % 4}`;
+  let hash = 0;
+  for (const ch of String(name || '')) hash = (hash * 31 + ch.charCodeAt(0)) % 4;
+  return `msg-avatar-${Math.abs(hash) % 4}`;
+}
+
+function createMessageAvatar(name, isAiMediator) {
+  const avatar = document.createElement('div');
+  avatar.setAttribute('aria-hidden', 'true');
+  if (isAiMediator) {
+    avatar.className = 'msg-avatar msg-avatar-mediator';
+    avatar.textContent = 'AI';
+    return avatar;
+  }
+  avatar.className = `msg-avatar ${avatarColorClass(name)}`;
+  avatar.textContent = String(name || '?').trim().charAt(0).toUpperCase() || '?';
+  return avatar;
 }
 
 function renderMessage(message) {
@@ -731,19 +781,51 @@ function renderMessage(message) {
     return notice;
   }
 
-  const article = document.createElement('article');
   const data = message.structured_data;
   const structured = data && typeof data === 'object' && !Array.isArray(data);
   const isMediatorCard =
     message.is_mediator || message.message_type === 'mediator' || message.message_type === 'agreement' || structured;
   const isAiMediator = message.is_mediator || message.message_type === 'mediator' || structured;
-  article.className = `message${message.sender_id === currentUser?.id && !isMediatorCard ? ' message-own' : ''}${isMediatorCard ? ' message-mediator mediator-card' : ''}`;
+  const isOwn = message.sender_id === currentUser?.id && !isMediatorCard;
+
+  const row = document.createElement('div');
+  row.className = `message-row${isOwn ? ' is-own' : ''}${isMediatorCard ? ' is-mediator' : ''}`;
+
+  const sticker = !isMediatorCard ? parseStickerMessage(message.message) : null;
+  if (sticker) {
+    const stickerArticle = document.createElement('article');
+    stickerArticle.className = 'message-sticker-card';
+    const stickerMeta = document.createElement('div');
+    stickerMeta.className = 'message-sticker-meta';
+    const sender = document.createElement('strong');
+    sender.textContent = message.sender_name;
+    const time = document.createElement('time');
+    time.className = 'message-time';
+    time.dateTime = message.created_at;
+    time.textContent = timeFormatter.format(new Date(message.created_at));
+    stickerMeta.append(sender, time);
+
+    const img = document.createElement('img');
+    img.className = 'message-sticker-img';
+    img.src = sticker.url;
+    img.alt = `Nálepka: ${sticker.label}`;
+    img.title = sticker.label;
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+
+    stickerArticle.append(stickerMeta, img);
+    row.append(createMessageAvatar(message.sender_name, false), stickerArticle);
+    return row;
+  }
+
+  const article = document.createElement('article');
+  article.className = `message${isOwn ? ' message-own' : ''}${isMediatorCard ? ' message-mediator mediator-card' : ''}`;
 
   const meta = document.createElement('div');
   meta.className = 'message-meta';
   const sender = document.createElement('strong');
   sender.className = isAiMediator ? 'mediator-badge' : '';
-  sender.textContent = isAiMediator ? '✳ AI Mediátor' : message.sender_name;
+  sender.textContent = isAiMediator ? 'AI Mediátor' : message.sender_name;
   const time = document.createElement('time');
   time.className = 'message-time';
   time.dateTime = message.created_at;
@@ -758,7 +840,8 @@ function renderMessage(message) {
   if (structured) {
     if (data.safety_alert === true) {
       article.append(createSafetyCard());
-      return article;
+      row.append(createMessageAvatar(message.sender_name, isAiMediator), article);
+      return row;
     }
     if (Array.isArray(data.detected_patterns) && data.detected_patterns.length) {
       const cleanPatterns = data.detected_patterns.filter((item) => typeof item === 'string');
@@ -847,7 +930,8 @@ function renderMessage(message) {
     }
     article.append(card);
   }
-  return article;
+  row.append(createMessageAvatar(message.sender_name, isAiMediator), article);
+  return row;
 }
 
 function renderMessages(newMessageId = null) {
@@ -967,6 +1051,7 @@ async function openCase(caseId, user) {
         else agreements.set(agreement.id, agreement);
         renderMessages();
         renderMemoryPanel();
+        renderCoachAgreements();
       },
     )
     .on(
@@ -1042,6 +1127,7 @@ async function loadCaseData(caseId, version) {
   trimMessages();
   renderMessages();
   renderMemoryPanel();
+  renderCoachAgreements();
 }
 
 function trimMessages() {
@@ -1051,7 +1137,6 @@ function trimMessages() {
 
 function closeCoach() {
   coachDrawer.hidden = true;
-  coachResult.textContent = '';
   coachSuggestion = '';
   coachUse.hidden = true;
 }
@@ -1102,12 +1187,13 @@ async function closeCase() {
   if (inviteLabel) inviteLabel.textContent = 'Pozvať';
   const inlineBar = $('#inline-share-bar');
   if (inlineBar) inlineBar.hidden = true;
-  for (const dialog of [inviteDialog, agreementDialog, exportDialog, deleteDialog]) {
+  for (const dialog of [inviteDialog, agreementDialog, exportDialog, deleteDialog, analyzeDialog]) {
     if (dialog?.open) dialog.close();
   }
   safeStorageRemove(sessionStorage, sessionCaseKey);
   closeCoach();
   closeMemoryPanel();
+  closeStickerDrawer();
   if (!timeoutOverlay.hidden) closeTimeout();
   const stopping = stopListening();
   messages.clear();
@@ -1115,6 +1201,7 @@ async function closeCase() {
   messagesElement.replaceChildren();
   messageInput.value = '';
   modeSelect.value = 'auto';
+  syncModeBarUI();
   chatView.hidden = true;
   loginView.hidden = false;
   switchTab('create');
@@ -1161,7 +1248,7 @@ $('#toggle-advanced-button').addEventListener('click', () => {
   const opening = panel.hidden;
   panel.hidden = !opening;
   $('#toggle-advanced-button').setAttribute('aria-expanded', String(opening));
-  $('#toggle-advanced-button').textContent = opening ? 'Skryť možnosti' : 'Upraviť mená';
+  $('#toggle-advanced-button').textContent = opening ? 'Skryť možnosti' : 'Pridať viac ľudí / upraviť mená';
 });
 
 $('#open-join-button').addEventListener('click', () => {
@@ -1314,7 +1401,7 @@ createForm.addEventListener('submit', async (event) => {
     createForm.reset();
     $('#create-advanced-panel').hidden = true;
     $('#toggle-advanced-button').setAttribute('aria-expanded', 'false');
-    $('#toggle-advanced-button').textContent = 'Upraviť mená';
+    $('#toggle-advanced-button').textContent = 'Pridať viac ľudí / upraviť mená';
     participantCount = 2;
     $('#create-password').value = generateRoomPassword();
     renderParticipantInputs([defaultCreatorName(user), 'Druhá strana']);
@@ -1435,7 +1522,7 @@ async function verifyAndPreviewJoin(rawCodeInput, rawPasswordInput, { fromLink =
     );
     const isDirectLink = Boolean(fromLink || extracted.password);
 
-    if (isDirectLink && freeUnprotected.length === 1) {
+    if (isDirectLink && freeUnprotected.length >= 1) {
       selectedJoinName = freeUnprotected[0];
       selectedJoinProtected = false;
       setLobbyBusy(false);
@@ -1578,7 +1665,10 @@ $('#message-form').addEventListener('submit', async (event) => {
     });
     if (error) throw error;
     if (version !== caseVersion) return;
-    if (messageInput.value.trim() === message) messageInput.value = '';
+    if (messageInput.value.trim() === message) {
+      messageInput.value = '';
+      messageInput.style.height = '42px';
+    }
     await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
     if (version !== caseVersion) return;
     if (mentionsMediator) await mediate(userQuestion);
@@ -1597,19 +1687,138 @@ messageInput.addEventListener('keydown', (event) => {
   }
 });
 
-$('#coach-button').addEventListener('click', async () => {
-  if (!currentCase || coachInFlight || Date.now() < coachCooldownUntil) return;
-  const draft = messageInput.value.trim();
-  if (!draft) {
-    showError(chatError, new Error('Najprv napíšte návrh správy, ktorý chcete súkromne skonzultovať.'));
+messageInput.addEventListener('input', () => {
+  messageInput.style.height = 'auto';
+  messageInput.style.height = `${Math.min(112, Math.max(42, messageInput.scrollHeight))}px`;
+});
+
+document.querySelectorAll('.starter-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const text = chip.dataset.starter || '';
+    if (!text) return;
+    messageInput.value = text;
+    messageInput.dispatchEvent(new Event('input'));
     messageInput.focus();
+    messageInput.setSelectionRange(text.length, text.length);
+  });
+});
+
+function syncModeBarUI() {
+  const selected = modeSelect.value;
+  document.querySelectorAll('#mediator-mode-bar .mode-chip[data-mode]').forEach((chip) => {
+    const active = chip.dataset.mode === selected;
+    chip.classList.toggle('is-active', active);
+    chip.setAttribute('aria-pressed', String(active));
+  });
+}
+
+modeSelect.addEventListener('change', syncModeBarUI);
+document.querySelectorAll('#mediator-mode-bar .mode-chip[data-mode]').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const mode = chip.dataset.mode || 'auto';
+    modeSelect.value = modeSelect.value === mode ? 'auto' : mode;
+    syncModeBarUI();
+    showNotice(
+      modeSelect.value === 'auto'
+        ? 'Režim AI mediátora: Automaticky.'
+        : `Zvolený režim AI mediátora: ${chip.textContent?.trim()}. Klikni na „Zavolať mediátora“.`,
+    );
+  });
+});
+
+function setCoachTab(tab) {
+  const isConsult = tab === 'consult';
+  const consultTab = $('#coach-tab-consult');
+  const agreementsTab = $('#coach-tab-agreements');
+  const consultPane = $('#coach-consult-pane');
+  const agreementsPane = $('#coach-agreements-pane');
+  if (!consultTab || !agreementsTab || !consultPane || !agreementsPane) return;
+  consultTab.classList.toggle('is-active', isConsult);
+  consultTab.setAttribute('aria-selected', String(isConsult));
+  agreementsTab.classList.toggle('is-active', !isConsult);
+  agreementsTab.setAttribute('aria-selected', String(!isConsult));
+  consultPane.hidden = !isConsult;
+  agreementsPane.hidden = isConsult;
+  if (!isConsult) renderCoachAgreements();
+}
+
+function renderCoachAgreements() {
+  const listEl = $('#coach-agreements-list');
+  const pinnedEl = $('#coach-pinned-agreement');
+  const pinnedTitle = $('#coach-pinned-agreement-title');
+  const pinnedStatus = $('#coach-pinned-agreement-status');
+  if (!listEl || !pinnedEl || !pinnedTitle || !pinnedStatus) return;
+
+  const statusLabels = {
+    pending: 'Čaká na potvrdenie',
+    accepted: 'Potvrdené',
+    rejected: 'Odmietnuté',
+  };
+  const all = [...agreements.values()];
+  listEl.replaceChildren();
+  if (!all.length) {
+    const empty = document.createElement('p');
+    empty.className = 'privacy-note';
+    empty.textContent = 'Zatiaľ nie sú navrhnuté žiadne dohody. Môžeš navrhnúť vlastnú alebo požiadať AI Mediátora v režime Dohoda.';
+    listEl.append(empty);
+    pinnedEl.hidden = true;
+    return;
+  }
+
+  all.forEach((ag, idx) => {
+    const card = document.createElement('div');
+    card.className = 'coach-agreement-item';
+    const firstLine = (ag.proposal_text || '').split(/\r?\n/)[0]?.trim() || 'Návrh dohody';
+    const title = document.createElement('strong');
+    title.textContent = `Dohoda #${idx + 1}: ${firstLine}`;
+    const meta = document.createElement('span');
+    meta.textContent = `${statusLabels[ag.status] || ag.status} · Súhlasili: ${(ag.accepted_by || []).join(', ') || 'nikto zatiaľ'}`;
+    card.append(title, meta);
+    listEl.append(card);
+  });
+
+  const accepted = all.filter((ag) => ag.status === 'accepted');
+  const featured = accepted[accepted.length - 1] || all[all.length - 1];
+  const featuredIdx = all.indexOf(featured) + 1;
+  const featuredLine = (featured.proposal_text || '').split(/\r?\n/)[0]?.trim() || 'Návrh dohody';
+  pinnedTitle.textContent = `Dohoda #${featuredIdx}: ${featuredLine}`;
+  pinnedStatus.textContent = `(${statusLabels[featured.status] || featured.status})`;
+  pinnedEl.hidden = false;
+}
+
+function openCoachDrawer({ tab = 'consult' } = {}) {
+  if (!currentCase) return;
+  coachDrawer.hidden = false;
+  setCoachTab(tab);
+  renderCoachAgreements();
+  const draft = messageInput.value.trim();
+  const draftBubble = $('#coach-draft-bubble');
+  const draftText = $('#coach-draft-text');
+  if (draft && draftBubble && draftText) {
+    draftText.textContent = draft;
+    draftBubble.hidden = false;
+  }
+}
+
+async function runPrivateCoach(draftTextInput, mode = 'reframe') {
+  if (!currentCase || coachInFlight || Date.now() < coachCooldownUntil) return;
+  const draft = String(draftTextInput || '').trim();
+  if (!draft) {
+    openCoachDrawer({ tab: 'consult' });
+    $('#coach-direct-input')?.focus();
     return;
   }
   const version = caseVersion;
   coachInFlight = true;
   updateCooldownUI();
   clearMessage(chatError);
-  coachDrawer.hidden = false;
+  openCoachDrawer({ tab: 'consult' });
+  const draftBubble = $('#coach-draft-bubble');
+  const draftTextEl = $('#coach-draft-text');
+  if (draftBubble && draftTextEl) {
+    draftTextEl.textContent = draft;
+    draftBubble.hidden = false;
+  }
   coachUse.hidden = true;
   coachSuggestion = '';
   coachResult.textContent = 'Kouč premýšľa nad vašou správou…';
@@ -1617,7 +1826,7 @@ $('#coach-button').addEventListener('click', async () => {
     const data = await invokeMediator({
       caseId: currentCase.id,
       action: 'private_coach',
-      mode: 'reframe',
+      mode,
       draftMessage: draft,
     });
     startCooldown('coach', 5);
@@ -1643,13 +1852,79 @@ $('#coach-button').addEventListener('click', async () => {
   } catch (error) {
     if (error?.retryAfter > 0) startCooldown('coach', error.retryAfter);
     if (version === caseVersion && !coachDrawer.hidden) {
-      coachResult.textContent = '';
+      coachResult.textContent = 'Kouč momentálne neodpovedal. Skús to znova o chvíľu.';
       showError(chatError, error);
     }
   } finally {
     coachInFlight = false;
     updateCooldownUI();
   }
+}
+
+$('#coach-button').addEventListener('click', () => {
+  const draft = messageInput.value.trim();
+  if (draft) void runPrivateCoach(draft, 'reframe');
+  else {
+    openCoachDrawer({ tab: 'consult' });
+    $('#coach-direct-input')?.focus();
+  }
+});
+
+$('#mode-bar-coach-button')?.addEventListener('click', () => {
+  const draft = messageInput.value.trim();
+  if (draft) void runPrivateCoach(draft, 'reframe');
+  else {
+    openCoachDrawer({ tab: 'consult' });
+    $('#coach-direct-input')?.focus();
+  }
+});
+
+$('#crisis-card-button')?.addEventListener('click', () => {
+  openCoachDrawer({ tab: 'consult' });
+});
+
+$('#header-back-button')?.addEventListener('click', () => {
+  void closeCase().catch((error) => showError(loginError, error));
+});
+
+$('#coach-tab-consult')?.addEventListener('click', () => setCoachTab('consult'));
+$('#coach-tab-agreements')?.addEventListener('click', () => setCoachTab('agreements'));
+
+$('#coach-direct-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $('#coach-direct-input');
+  const question = input?.value.trim() || '';
+  if (!question) return;
+  input.value = '';
+  void runPrivateCoach(question, 'reframe');
+});
+
+$('#coach-quick-reframe')?.addEventListener('click', () => {
+  const draft = messageInput.value.trim() || $('#coach-draft-text')?.textContent?.trim() || '';
+  if (!draft) {
+    $('#coach-direct-input')?.focus();
+    showNotice('Napíš návrh správy do poľa a kouč ti ju pokojne preformuluje.');
+    return;
+  }
+  void runPrivateCoach(draft, 'reframe');
+});
+
+$('#coach-quick-calm')?.addEventListener('click', () => {
+  const draft =
+    messageInput.value.trim() ||
+    $('#coach-draft-text')?.textContent?.trim() ||
+    'Cítim veľké napätie a nechcem vybuchnúť. Ako môžem pokojne spomaliť tento rozhovor?';
+  void runPrivateCoach(draft, 'facilitate');
+});
+
+$('#coach-quick-agreements')?.addEventListener('click', () => setCoachTab('agreements'));
+$('#coach-new-agreement-trigger')?.addEventListener('click', () => {
+  closeCoach();
+  $('#propose-agreement-button')?.click();
+});
+$('#coach-export-trigger')?.addEventListener('click', () => {
+  closeCoach();
+  $('#export-button')?.click();
 });
 
 $('#coach-close').addEventListener('click', closeCoach);
@@ -1745,6 +2020,12 @@ function showInviteStatus(message) {
   statusEl.hidden = false;
 }
 
+function buildWhatsAppShareUrl(url) {
+  const title = currentCase?.title || 'súkromný rozhovor';
+  const text = `Ahoj, poďme si napísať do pipinky chat (${title}) — stačí kliknúť na tento odkaz: ${url}`;
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
 function renderShareLinkView(password) {
   if (!currentCase) return;
   casePassword = password;
@@ -1753,6 +2034,8 @@ function renderShareLinkView(password) {
   $('#invite-form').hidden = true;
   $('#invite-share-section').hidden = false;
   $('#invite-link-input').value = shareUrl;
+  const inviteWaLink = $('#invite-whatsapp-share');
+  if (inviteWaLink) inviteWaLink.href = buildWhatsAppShareUrl(shareUrl);
   $('#invite-code-preview').textContent = currentCase.case_code;
   $('#invite-password-preview').textContent = password;
   $('#invite-native-share').hidden = typeof navigator.share !== 'function';
@@ -1774,8 +2057,11 @@ function syncInlineShareBar() {
   );
   bar.hidden = !shouldShow;
   if (!shouldShow) return;
+  const shareUrl = currentShareUrl(casePassword);
   const urlInput = $('#inline-share-url');
-  if (urlInput) urlInput.value = currentShareUrl(casePassword);
+  if (urlInput) urlInput.value = shareUrl;
+  const waLink = $('#inline-whatsapp-share');
+  if (waLink) waLink.href = buildWhatsAppShareUrl(shareUrl);
   const canNativeShare = typeof navigator.share === 'function';
   const nativeBtn = $('#inline-native-share');
   const copyBtn = $('#inline-copy-link');
@@ -2187,10 +2473,11 @@ function createMinutes(caseData, allMessages, confirmedAgreements) {
   lines.push('## História konverzácie', '');
   if (!allMessages.length) lines.push('Zatiaľ nie sú žiadne správy.', '');
   allMessages.forEach((message) => {
+    const readableMessage = describeStickerMessage(message.message);
     lines.push(
       `### ${markdownInline(new Date(message.created_at).toLocaleString('sk-SK'))} · ${markdownInline(message.sender_name)}`,
       '',
-      markdownQuote(message.message),
+      markdownQuote(readableMessage),
       '',
     );
     const data = message.structured_data;
@@ -2315,7 +2602,7 @@ function printMinutesAsPdf(caseData, allMessages, confirmedAgreements) {
       const box = el('div', undefined, 'entry');
       box.append(
         el('div', `${new Date(msg.created_at).toLocaleString('sk-SK')} · ${msg.sender_name}`, 'entry-head'),
-        el('div', msg.message, 'entry-body'),
+        el('div', describeStickerMessage(msg.message), 'entry-body'),
       );
       doc.body.append(box);
     });
@@ -2422,6 +2709,363 @@ $('#logout-button').addEventListener('click', () => {
   headerMoreToggle.setAttribute('aria-expanded', 'false');
   void closeCase().catch((error) => showError(loginError, error));
 });
+
+/* Classic vs PRO Mode, Perimeter Stickers, Sticker Picker & Copied Conversation Analyzer */
+function updateRoomSubtitle() {
+  const countEl = $('#room-participant-count');
+  if (!countEl || !currentCase) return;
+  const count = Array.isArray(currentCase.participants) ? currentCase.participants.length : 2;
+  const word = count === 1 ? 'účastník' : count >= 2 && count <= 4 ? 'účastníci' : 'účastníkov';
+  countEl.textContent = proModeEnabled ? `${count} ${word} · AI Mediátor aktívny` : `${count} ${word}`;
+}
+
+function applyProMode(enabled, { announce = false } = {}) {
+  proModeEnabled = Boolean(enabled);
+  chatView.dataset.pro = String(proModeEnabled);
+  safeStorageSet(localStorage, proModeStorageKey, proModeEnabled ? '1' : '0');
+  const toggleBtn = $('#pro-mode-toggle');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', String(proModeEnabled));
+    const label = toggleBtn.querySelector('.pro-toggle-label');
+    if (label) label.textContent = proModeEnabled ? 'PRO ✓' : 'PRO';
+  }
+  messageInput.placeholder = proModeEnabled ? 'Napíš správu pre skupinu alebo @mediator…' : 'Napíš správu…';
+  const emptyCopy = $('#chat-empty-copy');
+  if (emptyCopy) {
+    emptyCopy.textContent = proModeEnabled
+      ? 'Začni pokojnou vetou, pošli nálepku alebo využi AI Mediátora.'
+      : 'Napíš prvú správu alebo pošli nálepku.';
+  }
+  updateRoomSubtitle();
+  if (!proModeEnabled) {
+    closeCoach();
+    closeMemoryPanel();
+  }
+  if (announce && currentCase) {
+    showNotice(
+      proModeEnabled
+        ? 'Režim PRO zapnutý — AI Mediátor, Kouč, Pamäť, Dohody a Analýza textu sú k dispozícii.'
+        : 'Klasický jednoduchý chat — pokročilé funkcie sú schované v PRO.',
+    );
+  }
+}
+
+$('#pro-mode-toggle')?.addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
+  applyProMode(!proModeEnabled, { announce: true });
+});
+
+function applyPerimeterStickers(enabled) {
+  perimeterStickersEnabled = Boolean(enabled);
+  chatView.dataset.stickers = perimeterStickersEnabled ? 'on' : 'off';
+  safeStorageSet(localStorage, perimeterStickersKey, perimeterStickersEnabled ? 'on' : 'off');
+  const btn = $('#toggle-perimeter-stickers');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(perimeterStickersEnabled));
+    btn.textContent = perimeterStickersEnabled ? 'Nálepky okolo: Zap' : 'Nálepky okolo: Vyp';
+  }
+}
+
+function initPerimeterStickers() {
+  const container = $('#chat-perimeter-stickers');
+  if (!container) return;
+  container.replaceChildren();
+  PERIMETER_STICKERS.forEach((item, idx) => {
+    const sticker = STICKERS_BY_ID.get(item.id);
+    if (!sticker) return;
+    const img = document.createElement('img');
+    img.className = 'perimeter-sticker';
+    img.src = getStickerUrl(sticker.file);
+    img.alt = '';
+    img.loading = 'eager';
+    img.referrerPolicy = 'no-referrer';
+    img.dataset.side = item.side;
+    img.dataset.slot = String(item.slot);
+    img.style.setProperty('--sticker-w', `${item.size}px`);
+    img.style.setProperty('--sticker-rot', `${item.rotate}deg`);
+    img.style.setProperty('--sticker-dur', `${7.2 + (idx % 4) * 1.1}s`);
+    img.style.setProperty('--sticker-delay', `${-(idx * 0.9)}s`);
+    container.append(img);
+  });
+}
+
+$('#toggle-perimeter-stickers')?.addEventListener('click', () => {
+  applyPerimeterStickers(!perimeterStickersEnabled);
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
+});
+
+function closeStickerDrawer() {
+  if (!stickerDrawer || !stickerButton) return;
+  stickerDrawer.hidden = true;
+  stickerButton.setAttribute('aria-expanded', 'false');
+}
+
+async function sendSticker(stickerId) {
+  if (!currentCase || !currentUser || stickerSending || !STICKERS_BY_ID.has(stickerId)) return;
+  clearMessage(chatError);
+  clearMessage(chatNotice);
+  const version = caseVersion;
+  stickerSending = true;
+  closeStickerDrawer();
+  try {
+    const { error } = await supabase.from('chat_messages').insert({
+      case_id: currentCase.id,
+      sender_id: currentUser.id,
+      message: encodeStickerMessage(stickerId),
+    });
+    if (error) throw error;
+    if (version !== caseVersion) return;
+    await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
+  } catch (error) {
+    if (version === caseVersion) showError(chatError, error);
+  } finally {
+    stickerSending = false;
+  }
+}
+
+function renderStickerDrawer() {
+  const tabsEl = $('#sticker-pack-tabs');
+  const gridEl = $('#sticker-grid');
+  if (!tabsEl || !gridEl) return;
+
+  tabsEl.replaceChildren();
+  for (const pack of STICKER_PACKS) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    const isActive = pack.id === activeStickerPackId;
+    tab.className = `sticker-tab${isActive ? ' is-active' : ''}`;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(isActive));
+    tab.textContent = pack.label;
+    tab.addEventListener('click', () => {
+      activeStickerPackId = pack.id;
+      renderStickerDrawer();
+    });
+    tabsEl.append(tab);
+  }
+
+  const activePack = STICKER_PACKS.find((p) => p.id === activeStickerPackId) || STICKER_PACKS[0];
+  gridEl.replaceChildren();
+  for (const sticker of activePack.stickers) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sticker-option';
+    btn.title = sticker.label;
+    btn.setAttribute('aria-label', `Poslať nálepku: ${sticker.label}`);
+    const img = document.createElement('img');
+    img.src = getStickerUrl(sticker.file);
+    img.alt = sticker.label;
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    btn.append(img);
+    btn.addEventListener('click', () => {
+      void sendSticker(sticker.id);
+    });
+    gridEl.append(btn);
+  }
+}
+
+stickerButton?.addEventListener('click', () => {
+  if (!stickerDrawer) return;
+  const opening = stickerDrawer.hidden;
+  if (opening) {
+    closeCoach();
+    renderStickerDrawer();
+  }
+  stickerDrawer.hidden = !opening;
+  stickerButton.setAttribute('aria-expanded', String(opening));
+});
+
+$('#sticker-drawer-close')?.addEventListener('click', closeStickerDrawer);
+
+document.addEventListener('click', (event) => {
+  if (
+    stickerDrawer &&
+    !stickerDrawer.hidden &&
+    !stickerDrawer.contains(event.target) &&
+    !stickerButton?.contains(event.target)
+  ) {
+    closeStickerDrawer();
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && stickerDrawer && !stickerDrawer.hidden) {
+    closeStickerDrawer();
+    stickerButton?.focus();
+  }
+});
+
+function renderTranscriptAnalysis(analysis) {
+  const container = $('#analyze-result');
+  if (!container) return;
+  container.replaceChildren();
+
+  const summary = document.createElement('p');
+  summary.className = 'analyze-result-summary';
+  summary.textContent = analysis.summary || '';
+  container.append(summary);
+
+  if (analysis.safety_alert === true) {
+    container.append(createSafetyCard());
+    container.hidden = false;
+    return;
+  }
+
+  if (Array.isArray(analysis.detected_patterns) && analysis.detected_patterns.length) {
+    const patternLine = document.createElement('p');
+    patternLine.className = 'pattern-line';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Všimnuté vzorce v konverzácii: ';
+    patternLine.append(strong, analysis.detected_patterns.join(' · '));
+    container.append(patternLine);
+  }
+
+  if (Array.isArray(analysis.participant_perspectives) && analysis.participant_perspectives.length) {
+    const heading = document.createElement('p');
+    heading.className = 'card-label';
+    heading.textContent = 'Skryté potreby strán';
+    const grid = document.createElement('div');
+    grid.className = 'needs-grid';
+    analysis.participant_perspectives.forEach((item) => {
+      if (!item?.name || !item?.underlying_need) return;
+      const box = document.createElement('div');
+      box.className = 'need-item';
+      const name = document.createElement('strong');
+      name.textContent = item.name;
+      const need = document.createElement('p');
+      need.textContent = item.underlying_need;
+      box.append(name, need);
+      grid.append(box);
+    });
+    if (grid.childElementCount > 0) container.append(heading, grid);
+  }
+
+  if (typeof analysis.suggested_reframe === 'string' && analysis.suggested_reframe.trim()) {
+    const box = document.createElement('div');
+    box.className = 'reframe-box';
+    const heading = document.createElement('p');
+    heading.className = 'card-label';
+    heading.textContent = 'Odporúčaná pokojná odpoveď';
+    const text = document.createElement('p');
+    text.className = 'reframe-text';
+    text.textContent = analysis.suggested_reframe.trim();
+
+    const actions = document.createElement('div');
+    actions.className = 'analyze-reply-actions';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'button button-primary';
+    copyBtn.textContent = 'Skopírovať odpoveď';
+    copyBtn.addEventListener('click', async () => {
+      const ok = await writeClipboardText(analysis.suggested_reframe.trim());
+      copyBtn.textContent = ok ? 'Skopírované ✓' : 'Označ a skopíruj text vyššie';
+      setTimeout(() => {
+        copyBtn.textContent = 'Skopírovať odpoveď';
+      }, 2200);
+    });
+    actions.append(copyBtn);
+
+    if (currentCase) {
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'button button-quiet';
+      useBtn.textContent = 'Vložiť do chatu';
+      useBtn.addEventListener('click', () => {
+        messageInput.value = analysis.suggested_reframe.trim();
+        messageInput.dispatchEvent(new Event('input'));
+        analyzeDialog.close();
+        messageInput.focus();
+      });
+      actions.append(useBtn);
+    }
+
+    box.append(heading, text, actions);
+    container.append(box);
+  }
+
+  if (typeof analysis.agreement_proposal === 'string' && analysis.agreement_proposal.trim()) {
+    const card = document.createElement('section');
+    card.className = 'agreement-card';
+    const title = document.createElement('h3');
+    title.textContent = 'Navrhované kroky k dohode';
+    const list = document.createElement('ul');
+    list.className = 'agreement-points';
+    analysis.agreement_proposal
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .forEach((line) => {
+        const li = document.createElement('li');
+        li.textContent = line.replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, '');
+        list.append(li);
+      });
+    if (list.childElementCount > 0) {
+      card.append(title, list);
+      container.append(card);
+    }
+  }
+
+  container.hidden = false;
+}
+
+function openAnalyzeDialog() {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
+  clearMessage($('#analyze-error'));
+  if (!analyzeDialog.open) analyzeDialog.showModal();
+  $('#analyze-text-input')?.focus();
+}
+
+$('#lobby-analyze-button')?.addEventListener('click', openAnalyzeDialog);
+$('#menu-analyze-button')?.addEventListener('click', openAnalyzeDialog);
+$('#mode-bar-analyze-button')?.addEventListener('click', openAnalyzeDialog);
+$('#analyze-close-x')?.addEventListener('click', () => analyzeDialog.close());
+$('#analyze-clear')?.addEventListener('click', () => {
+  $('#analyze-form')?.reset();
+  clearMessage($('#analyze-error'));
+  const result = $('#analyze-result');
+  if (result) {
+    result.replaceChildren();
+    result.hidden = true;
+  }
+  $('#analyze-text-input')?.focus();
+});
+
+$('#analyze-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const textEl = $('#analyze-text-input');
+  const questionEl = $('#analyze-question-input');
+  const errorEl = $('#analyze-error');
+  const submitBtn = $('#analyze-submit');
+  const transcriptText = textEl?.value.trim() || '';
+  const userQuestion = questionEl?.value.trim() || '';
+  clearMessage(errorEl);
+  if (transcriptText.length < 10) {
+    showError(errorEl, new Error('Vlož prosím aspoň krátky úryvok konverzácie (min. 10 znakov).'));
+    return;
+  }
+  submitBtn.disabled = true;
+  const originalLabel = submitBtn.textContent;
+  submitBtn.textContent = 'Analyzujem rozhovor…';
+  try {
+    const data = await invokeMediator({
+      action: 'analyze_transcript',
+      transcriptText,
+      userQuestion,
+    });
+    if (!data?.analysis) throw new Error('Analýza sa nevrátila v očakávanom tvare.');
+    renderTranscriptAnalysis(data.analysis);
+  } catch (error) {
+    showError(errorEl, error);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalLabel;
+  }
+});
+
+initPerimeterStickers();
+applyPerimeterStickers(safeStorageGet(localStorage, perimeterStickersKey) !== 'off');
+applyProMode(safeStorageGet(localStorage, proModeStorageKey) === '1');
 
 bindAuthStateListener();
 

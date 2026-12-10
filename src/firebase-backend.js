@@ -22,6 +22,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { describeStickerMessage } from './stickers.js';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -218,178 +219,55 @@ function isPermissionError(error) {
   return code === 'permission-denied' || /missing or insufficient permissions/i.test(msg);
 }
 
-/* Slovak NVC Mediator Engine */
-function detectSafetyAlert(texts) {
-  const combined = texts.join(' ').toLowerCase();
-  return /(násili|nasili|udrel|udrie|zbij|vyhráž|vyhraz|zabij|ublíž|ubliz|týran|tyran|ohrozen|bojím sa o život|bojim sa o zivot)/i.test(
-    combined,
-  );
-}
-
-function detectPatterns(texts) {
-  const combined = texts.join(' ').toLowerCase();
-  const patterns = [];
-  if (/(vždy|vzdy|nikdy|stále|stale)/i.test(combined)) patterns.push('Zovšeobecňovanie');
-  if (/(ty si|tvoja vina|kvôli tebe|kvoli tebe|si neschopn|len ty)/i.test(combined)) {
-    patterns.push('Obviňovanie');
-  }
-  if (/!{2,}/.test(texts.join(' ')) || /[A-ZÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ]{6,}/.test(texts.join(' '))) {
-    patterns.push('Zvýšené napätie v tóne');
-  }
-  if (/(musíš|musis|okamžite|okamzite)/i.test(combined)) patterns.push('Požiadavka namiesto prosby');
-  return patterns;
-}
-
-function buildReframe(sourceText) {
-  const cleaned = sourceText.replace(/\s+/g, ' ').trim();
-  if (!cleaned) {
-    return 'Keď sa ocitneme v napätej situácii, cítim neistotu, pretože potrebujem vzájomný rešpekt a jasnú dohodu. Mohli by sme si pokojne povedať, čo je pre každého z nás najdôležitejšie?';
-  }
-  const snippet = cleaned.length > 90 ? `${cleaned.slice(0, 87).trim()}…` : cleaned;
-  return `Keď vnímam situáciu okolo „${snippet}“, cítim napätie, pretože je pre mňa dôležité porozumenie a férová dohoda. Mohli by sme spoločne hľadať konkrétny krok, ktorý bude prijateľný pre oboch?`;
-}
-
-function buildMediatorResult({ caseRecord, messages, mode, action, userQuestion, draftMessage }) {
-  const recentTexts = messages.map((m) => m.message);
-  if (userQuestion) recentTexts.push(userQuestion);
-  if (draftMessage) recentTexts.push(draftMessage);
-
-  const safetyAlert = detectSafetyAlert(recentTexts);
-  const patterns = detectPatterns(action === 'private_coach' ? [draftMessage] : recentTexts.slice(-6));
-
-  if (safetyAlert) {
-    return {
-      summary:
-        'Vnímam signály možného ohrozenia alebo nátlaku, preto je teraz najdôležitejšie vaše bezpečie. Odporúčam rozhovor dobrovoľne prerušiť a v prípade potreby vyhľadať odbornú alebo tiesňovú pomoc.',
-      pace_status: 'slow_down',
-      safety_alert: true,
-      detected_patterns: [],
-      participant_perspectives: [],
-      suggested_reframe: '',
-      agreement_proposal: null,
-      updated_memory: {
-        facts: caseRecord.case_memory?.facts || [],
-        open_questions: caseRecord.case_memory?.open_questions || [],
-      },
-    };
-  }
-
-  const participants = caseRecord.participants || [];
-  const baseNeeds = [
-    'Byť vypočutý bez prerušovania a cítiť rešpekt k svojmu pohľadu.',
-    'Mať jasné, predvídateľné a spravodlivé pravidlá fungovania.',
-    'Zachovať pokojný tón a dôveru v hľadaní riešenia.',
-    'Nájsť realistický krok, ktorý bude dlhodobo udržateľný.',
-  ];
-  const perspectives = participants.map((name, index) => ({
-    name,
-    underlying_need: baseNeeds[index % baseNeeds.length],
-  }));
-
-  if (action === 'private_coach') {
-    const summary = patterns.length
-      ? `V koncepte sa objavujú prvky ako ${patterns.join(', ').toLowerCase()}, ktoré môžu u druhej strany vyvolať obrannú reakciu. Skúste formuláciu postaviť na vlastnom pozorovaní, pocite a konkrétnej prosbe.`
-      : 'Váš koncept pôsobí vecne. Pre ešte väčšie porozumenie môžete doplniť, čo presne potrebujete a aký konkrétny krok navrhujete.';
-    return {
-      summary,
-      pace_status: patterns.length ? 'active' : 'calm',
-      safety_alert: false,
-      detected_patterns: patterns,
-      participant_perspectives: perspectives.slice(0, 2),
-      suggested_reframe: buildReframe(draftMessage),
-      agreement_proposal: null,
-      updated_memory: {
-        facts: caseRecord.case_memory?.facts || [],
-        open_questions: caseRecord.case_memory?.open_questions || [],
-      },
-    };
-  }
-
-  const chatOnly = messages.filter((m) => !m.is_mediator && m.message_type === 'chat');
-  const lastUserMessage = chatOnly[chatOnly.length - 1]?.message || '';
-  const shouldProposeAgreement = mode === 'agreement' || (mode === 'auto' && chatOnly.length >= 4);
-
-  let summary;
-  let suggestedReframe = '';
-  let agreementProposal = null;
-  let paceStatus = patterns.length >= 2 ? 'slow_down' : chatOnly.length >= 2 ? 'active' : 'calm';
-
-  switch (mode) {
-    case 'reframe':
-      summary =
-        'Skúsme presunúť pozornosť od hodnotenia k tomu, čo každý z vás konkrétne vníma a potrebuje. Nižšie nájdete návrh formulácie v podobe Ja-výroku, ktorý môžete upraviť podľa seba.';
-      suggestedReframe = buildReframe(userQuestion || lastUserMessage);
-      break;
-    case 'needs':
-      summary =
-        'Za rozdielnymi postojmi bývajú zrozumiteľné ľudské potreby. Pozrite sa na navrhované hypotézy potrieb a overte si navzájom, čo z nich najviac vystihuje vašu situáciu.';
-      break;
-    case 'reality_check':
-      summary =
-        'Pred uzavretím dohody je užitočné overiť, či sú navrhované kroky uskutočniteľné v bežnom dni. Skúste si spoločne pomenovať konkrétny termín, rozdelenie úloh a spôsob vyhodnotenia.';
-      break;
-    case 'agreement':
-      summary =
-        'Na základe doterajšieho rozhovoru predkladám pracovný návrh dohody na spoločné posúdenie. Každý účastník môže dohodu potvrdiť, odmietnuť alebo navrhnúť jej úpravu.';
-      agreementProposal = [
-        `Účastníci (${participants.join(', ')}) si k téme „${caseRecord.title}“ vyhradia pokojný čas na spoločné zhodnotenie bez prerušovania.`,
-        'Každá strana pomenuje jeden konkrétny, uskutočniteľný krok, ku ktorému sa dobrovoľne zaviaže počas najbližšieho týždňa.',
-        'Po siedmich dňoch si krátko overíte, čo fungovalo dobre a čo je potrebné doladiť.',
-      ].join('\n');
-      break;
-    case 'facilitate':
-      summary = userQuestion
-        ? 'Ďakujem za otázku. Navrhujem, aby každý účastník stručne pomenoval jeden fakt, ktorý vníma ako dôležitý, a jednu konkrétnu vec, ktorá by mu teraz pomohla.'
-        : 'Ďakujem za otvorenosť v doterajšom dialógu. Navrhujem, aby sa teraz vyjadril ďalší účastník k tomu, čo potrebuje pre posun vpred.';
-      break;
-    default: {
-      if (shouldProposeAgreement) {
-        summary =
-          'V rozhovore už zaznelo viacero pohľadov, preto ponúkam nezáväzný pracovný návrh dohody na spoločné zváženie. Ak vám niektorý bod nesedí, môžete navrhnúť jeho úpravu.';
-        agreementProposal = [
-          `K téme „${caseRecord.title}“ budú účastníci komunikovať konkrétnymi prosbami namiesto hodnotení.`,
-          'Každý účastník pomenuje jednu prioritnú potrebu a jeden realistický krok, ktorý vie urobiť hneď.',
-          'O týždeň si spoločne skontrolujete, či dohodnuté kroky priniesli očakávanú úľavu.',
-        ].join('\n');
-      } else if (patterns.length) {
-        summary =
-          'V rozhovore cítiť silné emócie a napätie. Navrhujem mierne spomaliť a preložiť hlavnú výhradu do pokojného Ja-výroku, aby ju druhá strana dokázala vypočuť.';
-        suggestedReframe = buildReframe(userQuestion || lastUserMessage);
-        paceStatus = 'slow_down';
-      } else {
-        summary =
-          'Ďakujem za príspevky k téme. Aby sme sa posunuli k spoločnému porozumeniu, skúste pomenovať, čo je pre vás v tejto situácii najdôležitejšie a aký prvý malý krok by pomohol.';
-      }
-      break;
-    }
-  }
-
-  const prevFacts = Array.isArray(caseRecord.case_memory?.facts) ? caseRecord.case_memory.facts : [];
-  const prevQuestions = Array.isArray(caseRecord.case_memory?.open_questions)
-    ? caseRecord.case_memory.open_questions
-    : [];
-  const newFact = lastUserMessage
-    ? `${chatOnly[chatOnly.length - 1].sender_name} zdieľal(a) pohľad k téme „${caseRecord.title}“.`.slice(0, 500)
-    : `Otvorená téma: ${caseRecord.title}.`.slice(0, 500);
-  const facts = (prevFacts.includes(newFact) ? prevFacts : [...prevFacts, newFact]).slice(-10);
-  const question = shouldProposeAgreement
-    ? 'Sú navrhované body dohody realistické pre všetkých účastníkov?'
-    : 'Aké konkrétne potreby sú pre každého z účastníkov najdôležitejšie?';
-  const openQuestions = (prevQuestions.includes(question) ? prevQuestions : [...prevQuestions, question]).slice(-10);
-
-  return {
-    summary: summary.slice(0, 2000),
-    pace_status: paceStatus,
-    safety_alert: false,
-    detected_patterns: patterns,
-    participant_perspectives: perspectives,
-    suggested_reframe: suggestedReframe,
-    agreement_proposal: agreementProposal,
-    updated_memory: {
-      facts,
-      open_questions: openQuestions,
+async function requestGeminiMediator({
+  idToken,
+  caseRecord = null,
+  messages = [],
+  mode = 'auto',
+  action,
+  userQuestion = '',
+  draftMessage = '',
+  transcriptText = '',
+}) {
+  const apiBase = (import.meta.env?.VITE_MEDIATOR_API_URL || '').replace(/\/+$/, '');
+  const endpoint = apiBase ? `${apiBase}/api/mediate` : '/api/mediate';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
     },
-  };
+    body: JSON.stringify({
+      action,
+      mode,
+      title: caseRecord?.title || 'Skopírovaný rozhovor',
+      participants: caseRecord?.participants || [],
+      caseMemory: caseRecord?.case_memory || {},
+      messages: messages.slice(-25).map((m) => ({
+        sender_name: m.sender_name,
+        message: describeStickerMessage(m.message),
+        is_mediator: m.is_mediator,
+      })),
+      userQuestion,
+      draftMessage,
+      transcriptText,
+    }),
+  });
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.ok || !payload?.result) {
+    const message =
+      (payload && typeof payload.error === 'string' && payload.error) ||
+      (response.status === 404
+        ? 'AI mediátor vyžaduje serverovú časť aplikácie (spustite aplikáciu cez AI Studio alebo nastavte VITE_MEDIATOR_API_URL).'
+        : 'AI mediátor momentálne neodpovedá. Skúste to znova o chvíľu.');
+    const retryAfter = Number(payload?.retry_after || 0);
+    return {
+      result: null,
+      error: buildFunctionError(message, response.status || 502, retryAfter > 0 ? { retry_after: retryAfter } : {}),
+    };
+  }
+  return { result: payload.result, error: null };
 }
 
 export function createFirebaseClient() {
@@ -1375,6 +1253,40 @@ export function createFirebaseClient() {
         return { data: null, error: buildFunctionError('Prihláste sa do chatu.', 401) };
       }
 
+      if (body?.action === 'analyze_transcript') {
+        const transcriptText = typeof body.transcriptText === 'string' ? body.transcriptText.trim() : '';
+        const userQuestion = typeof body.userQuestion === 'string' ? body.userQuestion.trim() : '';
+        if (transcriptText.length < 10 || transcriptText.length > 12_000 || userQuestion.length > 500) {
+          return {
+            data: null,
+            error: buildFunctionError('Vložte prosím text rozhovoru (10 až 12 000 znakov).', 400),
+          };
+        }
+        const fbUser = auth.currentUser;
+        const idToken = fbUser ? await fbUser.getIdToken() : '';
+        if (!idToken) {
+          return { data: null, error: buildFunctionError('Prihláste sa cez Google.', 401) };
+        }
+        try {
+          const apiResponse = await requestGeminiMediator({
+            idToken,
+            mode: 'auto',
+            action: 'analyze_transcript',
+            transcriptText,
+            userQuestion,
+          });
+          if (apiResponse.error || !apiResponse.result) {
+            return { data: null, error: apiResponse.error };
+          }
+          return { data: { ok: true, analysis: apiResponse.result }, error: null };
+        } catch {
+          return {
+            data: null,
+            error: buildFunctionError('Nepodarilo sa spojiť so serverom AI mediátora. Skúste to znova.', 503),
+          };
+        }
+      }
+
       if (
         !body ||
         typeof body.caseId !== 'string' ||
@@ -1440,14 +1352,33 @@ export function createFirebaseClient() {
       }
       const caseMessages = msgSnaps.docs.map((d) => mapMessageDoc(d.data())).reverse();
 
-      const result = buildMediatorResult({
-        caseRecord,
-        messages: caseMessages,
-        mode: body.mode,
-        action: body.action,
-        userQuestion: typeof body.userQuestion === 'string' ? body.userQuestion.trim() : '',
-        draftMessage: typeof body.draftMessage === 'string' ? body.draftMessage.trim() : '',
-      });
+      const fbUser = auth.currentUser;
+      const idToken = fbUser ? await fbUser.getIdToken() : '';
+      if (!idToken) {
+        return { data: null, error: buildFunctionError('Prihláste sa do chatu.', 401) };
+      }
+
+      let result;
+      try {
+        const apiResponse = await requestGeminiMediator({
+          idToken,
+          caseRecord,
+          messages: caseMessages,
+          mode: body.mode,
+          action: body.action,
+          userQuestion: typeof body.userQuestion === 'string' ? body.userQuestion.trim() : '',
+          draftMessage: typeof body.draftMessage === 'string' ? body.draftMessage.trim() : '',
+        });
+        if (apiResponse.error || !apiResponse.result) {
+          return { data: null, error: apiResponse.error };
+        }
+        result = apiResponse.result;
+      } catch {
+        return {
+          data: null,
+          error: buildFunctionError('Nepodarilo sa spojiť so serverom AI mediátora. Skúste to znova.', 503),
+        };
+      }
 
       if (body.action === 'private_coach') {
         return { data: { ok: true, coaching: result }, error: null };

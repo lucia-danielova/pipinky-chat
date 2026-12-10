@@ -48,6 +48,8 @@ jobs:
         run: npm install
 
       - name: Build web app and sync Capacitor Android
+        env:
+          VITE_MEDIATOR_API_URL: ${{ secrets.VITE_MEDIATOR_API_URL }}
         run: npm run android:sync
 
       - name: Build debug APK
