@@ -1,0 +1,137 @@
+/* Visual polish: livelier gradients, depth and motion. Loaded after styles.css. */
+
+:root {
+  --glow-coral: 0 10px 30px rgba(240, 93, 116, 0.28);
+  --glow-lavender: 0 10px 30px rgba(114, 99, 162, 0.3);
+}
+
+/* Animated accent line under the chat header */
+.mood-accent-line {
+  height: 4px;
+  background: linear-gradient(90deg, var(--coral-start), var(--lavender), #6fd3c0, var(--coral-end), var(--lavender));
+  background-size: 300% 100%;
+  animation: accentFlow 9s linear infinite;
+}
+@keyframes accentFlow {
+  0% { background-position: 0% 0; }
+  100% { background-position: 300% 0; }
+}
+
+/* Brand wordmark gets a gradient */
+.brand-wordmark {
+  background: linear-gradient(100deg, var(--coral) 0%, var(--lavender) 60%, var(--coral-end) 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmerFlow 8s linear infinite;
+}
+
+/* Cards float softly and lift on hover */
+.lobby-card {
+  transition: transform 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out);
+}
+.lobby-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 30px 70px rgba(114, 99, 162, 0.2);
+}
+
+/* Buttons: lift + glow */
+.button {
+  transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out), background 0.2s ease;
+}
+.button:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+.button:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+.button-invite:hover:not(:disabled) {
+  box-shadow: var(--glow-coral);
+}
+.button-pro[aria-pressed='true'] {
+  box-shadow: var(--glow-lavender);
+}
+
+/* Main "call the mediator" button draws attention with a gentle pulse */
+.button-mediator:not(:disabled):not(.is-thinking) {
+  position: relative;
+  background: linear-gradient(120deg, #efeaf9 0%, #e3d9f7 100%);
+  box-shadow: 0 0 0 0 rgba(114, 99, 162, 0.35);
+  animation: mediatorPulse 3.2s ease-out infinite;
+}
+.button-mediator:hover:not(:disabled) {
+  background: linear-gradient(120deg, var(--lavender), var(--lavender-hover));
+  box-shadow: var(--glow-lavender);
+  animation: none;
+}
+@keyframes mediatorPulse {
+  0% { box-shadow: 0 0 0 0 rgba(114, 99, 162, 0.35); }
+  70% { box-shadow: 0 0 0 14px rgba(114, 99, 162, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(114, 99, 162, 0); }
+}
+
+/* Send button: gradient + glow */
+.composer-send-btn {
+  background: linear-gradient(135deg, var(--lavender), #8d7cc4);
+  box-shadow: 0 6px 16px rgba(114, 99, 162, 0.3);
+}
+
+/* Messages: richer bubbles and a pop-in */
+.message {
+  transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
+}
+.message:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(30, 21, 27, 0.1);
+}
+.message-own {
+  background: linear-gradient(135deg, rgba(255, 228, 235, 0.97), rgba(254, 239, 242, 0.95));
+  box-shadow: 0 8px 22px rgba(240, 93, 116, 0.14);
+}
+.message-row.is-new {
+  animation: messagePop 0.42s var(--ease-out) both;
+}
+@keyframes messagePop {
+  0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* AI mediator card: glowing border so it stands out */
+.mediator-card {
+  position: relative;
+  border-color: transparent;
+  background:
+    linear-gradient(155deg, rgba(235, 248, 246, 0.98), rgba(226, 243, 240, 0.96)) padding-box,
+    linear-gradient(120deg, #6fd3c0, var(--lavender), var(--coral-start)) border-box;
+  border: 1.5px solid transparent;
+  box-shadow: 0 14px 36px rgba(24, 76, 71, 0.14), 0 0 24px rgba(111, 211, 192, 0.18);
+}
+
+/* Header is a frosted glass bar */
+.case-header {
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+
+/* Simple mode: SOS stays available but compact (icon only) */
+.chat-view[data-pro='false'] .button-sos span {
+  display: none;
+}
+.chat-view[data-pro='false'] .button-sos {
+  padding-inline: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mood-accent-line,
+  .brand-wordmark,
+  .button-mediator:not(:disabled):not(.is-thinking),
+  .message-row.is-new {
+    animation: none !important;
+  }
+  .lobby-card:hover,
+  .button:hover:not(:disabled),
+  .message:hover {
+    transform: none;
+  }
+}

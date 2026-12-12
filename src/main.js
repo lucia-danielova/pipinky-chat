@@ -14,6 +14,7 @@ import {
 import conflictVortexBg from './assets/images/conflict_vortex_bg_1796518956610.jpg';
 import harmonyWavesBg from './assets/images/harmony_waves_bg_1796518972792.jpg';
 import './styles.css';
+import './effects.css';
 
 try {
   const bgUrl = new URL('assets/aistudio/Canva_-_download__22__b46bb7aa.jpg', document.baseURI).href;
@@ -2736,7 +2737,7 @@ function applyProMode(enabled, { announce = false } = {}) {
   if (toggleBtn) {
     toggleBtn.setAttribute('aria-pressed', String(proModeEnabled));
     const label = toggleBtn.querySelector('.pro-toggle-label');
-    if (label) label.textContent = proModeEnabled ? 'PRO ✓' : 'PRO';
+    if (label) label.textContent = proModeEnabled ? 'Viac funkcií ✓' : 'Viac funkcií';
   }
   messageInput.placeholder = proModeEnabled ? 'Napíš správu pre skupinu alebo @mediator…' : 'Napíš správu…';
   const emptyCopy = $('#chat-empty-copy');
@@ -3073,7 +3074,7 @@ $('#analyze-form')?.addEventListener('submit', async (event) => {
 });
 
 initPerimeterStickers();
-applyPerimeterStickers(safeStorageGet(localStorage, perimeterStickersKey) !== 'off');
+applyPerimeterStickers(safeStorageGet(localStorage, perimeterStickersKey) === 'on');
 applyProMode(safeStorageGet(localStorage, proModeStorageKey) === '1');
 
 bindAuthStateListener();
