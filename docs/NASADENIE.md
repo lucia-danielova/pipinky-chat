@@ -36,8 +36,7 @@ Pre Android build daj tú istú adresu do `.env.local`: `VITE_MEDIATOR_API_URL=.
 - Pravidlá databázy: `firebase deploy --only firestore:rules` (`.firebaserc` už smeruje na správny projekt).
 
 ## 5. Android (`google-services.json`)
-- Názov balíka je **`sk.pipinky.chat`** (nie `com.pipinky.chat`). Skontroluj to v registrácii Android appky vo Firebase.
-  Ak si ju zaregistrovala pod iným názvom, zaregistruj novú s `sk.pipinky.chat` a stiahni súbor znova.
+- Názov balíka je **`com.pipinky.chat`**. Skontroluj to v registrácii Android appky vo Firebase.
 - Súbor ulož ako `android/app/google-services.json`. Je v `.gitignore`, takže sa nenahrá na GitHub.
 - Potom: `npm run android:sync` a `npm run android:open` → Build → Generate Signed App Bundle.
 

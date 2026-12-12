@@ -17,10 +17,10 @@ def appVersionCode = (envVersionCode && envVersionCode.isInteger()) ? envVersion
 def appVersionName = System.getenv('ANDROID_VERSION_NAME') ?: "1.0"
 
 android {
-    namespace "sk.pipinky.chat"
+    namespace "com.pipinky.chat"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "sk.pipinky.chat"
+        applicationId "com.pipinky.chat"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appVersionCode

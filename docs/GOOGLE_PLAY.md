@@ -24,8 +24,7 @@ Aplikácia už má pripravené odosielanie aj prijímanie FCM upozornení. Chýb
 
 ## 2. Súbor `google-services.json` pre Android
 
-1. Vo Firebase Console → **Project settings → Your apps** over, že tam máš registrovanú Android aplikáciu s presným názvom balíka **`sk.pipinky.chat`**.
-   - *(Ak si ju predtým zaregistrovala pod `com.pipinky.chat`, pridaj novú Android aplikáciu s `sk.pipinky.chat`.)*
+1. Vo Firebase Console → **Project settings → Your apps** over, že tam máš registrovanú Android aplikáciu s presným názvom balíka **`com.pipinky.chat`**.
 2. Stiahni `google-services.json` a v počítači ho ulož presne na cestu:
    `pipinky-chat/android/app/google-services.json`
 3. *(Ak budeš balík `.aab` zostavovať cez GitHub Actions, zakóduj ho v PowerShelli do base64 a vlož do GitHub Secret `ANDROID_GOOGLE_SERVICES_JSON_BASE64`:)*

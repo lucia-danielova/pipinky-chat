@@ -1,4 +1,4 @@
-package sk.pipinky.chat;
+package com.pipinky.chat;
 
 import com.getcapacitor.BridgeActivity;
 
