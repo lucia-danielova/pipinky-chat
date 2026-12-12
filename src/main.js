@@ -15,6 +15,7 @@ import conflictVortexBg from './assets/images/conflict_vortex_bg_1796518956610.j
 import harmonyWavesBg from './assets/images/harmony_waves_bg_1796518972792.jpg';
 import './styles.css';
 import './effects.css';
+import './effects-bold.css';
 
 try {
   const bgUrl = new URL('assets/aistudio/Canva_-_download__22__b46bb7aa.jpg', document.baseURI).href;

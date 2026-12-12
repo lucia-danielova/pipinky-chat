@@ -1,0 +1,242 @@
+
+/* ===== BOLD HIGHLIGHT LAYER: stronger colour, contrast and depth ===== */
+
+/* Lively page backdrop behind the chat */
+body {
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(255, 110, 135, 0.22), transparent 60%),
+    radial-gradient(1000px 600px at 100% 0%, rgba(141, 124, 196, 0.26), transparent 60%),
+    radial-gradient(900px 700px at 50% 110%, rgba(111, 211, 192, 0.22), transparent 60%),
+    var(--background);
+  background-attachment: fixed;
+}
+
+/* Header: saturated gradient bar with white text */
+.case-header {
+  background: linear-gradient(115deg, #f05d74 0%, #c25a9a 45%, #7263a2 100%) !important;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 14px 34px rgba(114, 99, 162, 0.35);
+}
+.case-header h1,
+.case-header .room-subtitle,
+.case-header .case-code,
+.case-header .invite-label,
+.case-header .user-meta,
+.case-header .meta-sep,
+.case-header .invite-sep {
+  color: #ffffff !important;
+}
+.case-header .header-back-btn,
+.case-header .header-more-toggle,
+.case-header .button-subtle {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+}
+.case-header .button-subtle:hover:not(:disabled),
+.case-header .header-back-btn:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+.case-header .button-invite {
+  background: #ffffff;
+  color: #c93a58;
+  border-color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+}
+.case-header .button-sos {
+  background: #fff1f1;
+  color: #b91c1c;
+  border-color: #ffffff;
+  font-weight: 800;
+  animation: sosGlow 2.8s ease-in-out infinite;
+}
+@keyframes sosGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
+  50% { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); }
+}
+.case-header .button-pro {
+  background: linear-gradient(135deg, #ffd666, #ffb347);
+  color: #4a2c00;
+  border-color: #ffffff;
+  font-weight: 800;
+}
+.case-header .button-pro[aria-pressed='true'] {
+  background: linear-gradient(135deg, #ffe08a, #ffc04d);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.6), 0 8px 22px rgba(0, 0, 0, 0.2);
+}
+.case-header .room-brand-dot {
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.3);
+}
+.case-header .room-brand-dot svg path:first-child {
+  fill: #f05d74;
+}
+.case-header .room-brand-dot svg path:last-child {
+  fill: #ffffff;
+}
+
+/* Header layout: no overlaps on narrow screens */
+.case-details {
+  min-width: 0;
+  flex: 1 1 120px;
+}
+.case-details h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 800;
+}
+.header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Own messages: solid, vivid and easy to spot */
+.message-own {
+  background: linear-gradient(135deg, #ff6e87 0%, #f05d74 55%, #d94a8a 100%) !important;
+  border-color: transparent !important;
+  box-shadow: 0 12px 28px rgba(240, 93, 116, 0.4) !important;
+}
+.message-own,
+.message-own .message-body,
+.message-own .message-meta,
+.message-own .message-meta strong,
+.message-own .message-time {
+  color: #ffffff !important;
+}
+
+/* Others' messages: clear lavender accent edge */
+.message:not(.message-own):not(.mediator-card) {
+  background: linear-gradient(135deg, #ffffff, #f3eefc);
+  border-left: 5px solid var(--lavender);
+  box-shadow: 0 8px 22px rgba(114, 99, 162, 0.16);
+}
+
+/* AI mediator: unmistakable, glowing card */
+.mediator-card {
+  background:
+    linear-gradient(155deg, #e9fbf6, #dff3ee) padding-box,
+    linear-gradient(120deg, #2fc4a4, #7263a2, #f05d74, #2fc4a4) border-box !important;
+  border: 3px solid transparent !important;
+  box-shadow: 0 18px 44px rgba(47, 196, 164, 0.35), 0 0 40px rgba(114, 99, 162, 0.25) !important;
+  animation: cardGlow 4s ease-in-out infinite;
+}
+@keyframes cardGlow {
+  0%, 100% { box-shadow: 0 18px 44px rgba(47, 196, 164, 0.3), 0 0 26px rgba(114, 99, 162, 0.2); }
+  50% { box-shadow: 0 22px 54px rgba(47, 196, 164, 0.5), 0 0 48px rgba(114, 99, 162, 0.38); }
+}
+.mediator-badge {
+  background: linear-gradient(135deg, #2fc4a4, #1f8f78);
+  color: #ffffff !important;
+  padding: 4px 12px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+.reframe-box {
+  border-width: 2px;
+  background: linear-gradient(135deg, #f1ebff, #fde7ee);
+}
+.need-item {
+  border-left: 4px solid #2fc4a4;
+  box-shadow: 0 6px 16px rgba(47, 196, 164, 0.18);
+}
+
+/* Mediator toolbar: each mode is a coloured pill */
+.mediator-ribbon {
+  background: linear-gradient(135deg, rgba(239, 234, 249, 0.95), rgba(255, 238, 243, 0.95));
+  border-bottom: 3px solid rgba(114, 99, 162, 0.35);
+}
+.mode-chip {
+  font-weight: 700;
+  border-width: 2px;
+  border-color: var(--lavender-border);
+  background: #ffffff;
+  color: var(--lavender-hover);
+  box-shadow: 0 4px 12px rgba(114, 99, 162, 0.15);
+}
+.mode-chip:hover {
+  transform: translateY(-2px);
+  background: var(--lavender-soft);
+}
+.mode-chip[aria-pressed='true'] {
+  background: linear-gradient(135deg, var(--lavender), #8d7cc4);
+  border-color: var(--lavender);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(114, 99, 162, 0.45);
+}
+.mode-chip-coach {
+  background: linear-gradient(135deg, #7263a2, #5c4d8d);
+  color: #ffffff;
+  border-color: #5c4d8d;
+}
+.mode-chip-analyze {
+  background: linear-gradient(135deg, #f05d74, #d94a8a);
+  color: #ffffff;
+  border-color: #d94a8a;
+}
+
+/* Phase stepper: current step glows */
+.phase-stepper li[aria-current='step'] span,
+.phase-stepper li.is-active > span {
+  background: linear-gradient(135deg, #ff6e87, #f05d74);
+  color: #ffffff;
+  box-shadow: 0 0 0 5px rgba(240, 93, 116, 0.25), 0 8px 18px rgba(240, 93, 116, 0.5);
+  transform: scale(1.15);
+}
+.phase-stepper li[aria-current='step'] strong,
+.phase-stepper li.is-active strong {
+  color: #c93a58;
+  font-weight: 800;
+}
+
+/* Main call-to-action: the mediator button is big and colourful */
+.button-mediator:not(:disabled):not(.is-thinking) {
+  background: linear-gradient(120deg, #7263a2 0%, #c25a9a 100%) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  font-weight: 800;
+  font-size: 15px;
+  box-shadow: 0 10px 26px rgba(114, 99, 162, 0.5);
+}
+.button-mediator:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-3px);
+}
+
+/* Composer: clear framed input with a coloured glow on focus */
+.message-form {
+  border: 2px solid var(--lavender-border);
+  box-shadow: 0 12px 30px rgba(114, 99, 162, 0.22);
+}
+.message-form:focus-within {
+  border-color: var(--coral);
+  box-shadow: 0 0 0 5px rgba(240, 93, 116, 0.2), 0 16px 36px rgba(240, 93, 116, 0.3);
+}
+
+/* Invite card: bright call to action */
+.inline-share-bar,
+.invite-bar {
+  border: 2px solid var(--coral);
+  background: linear-gradient(135deg, #fff1f4, #f4eeff);
+  box-shadow: 0 14px 34px rgba(240, 93, 116, 0.25);
+}
+
+/* Lobby: bolder login button */
+#google-signin-button {
+  background: linear-gradient(120deg, #ff6e87, #d94a8a, #7263a2);
+  background-size: 200% auto;
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 14px 32px rgba(240, 93, 116, 0.5);
+  animation: shimmerFlow 6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mediator-card,
+  .case-header .button-sos,
+  #google-signin-button {
+    animation: none !important;
+  }
+}
