@@ -479,20 +479,22 @@ function setPhase(phase) {
 }
 
 function renderPresence() {
+  if (!currentCase) return;
   const bar = $('#presence-bar');
-  if (!bar || !currentCase) return;
-  bar.replaceChildren();
-  for (const name of currentCase.participants || []) {
-    const isOnline = name === currentParticipant || onlineParticipants.has(name);
-    const item = document.createElement('span');
-    item.className = `presence-item${isOnline ? ' is-online' : ''}`;
-    const dot = document.createElement('span');
-    dot.className = 'presence-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.textContent = isOnline ? `${name} (aktívny)` : name;
-    item.append(dot, label);
-    bar.append(item);
+  if (bar) {
+    bar.replaceChildren();
+    for (const name of currentCase.participants || []) {
+      const isOnline = name === currentParticipant || onlineParticipants.has(name);
+      const item = document.createElement('span');
+      item.className = `presence-item${isOnline ? ' is-online' : ''}`;
+      const dot = document.createElement('span');
+      dot.className = 'presence-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = isOnline ? `${name} (aktívny)` : name;
+      item.append(dot, label);
+      bar.append(item);
+    }
   }
   syncInlineShareBar();
 }
