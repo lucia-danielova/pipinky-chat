@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
@@ -21,6 +22,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
+import { Capacitor } from '@capacitor/core';
 import firebaseConfig from '../firebase-applet-config.json';
 import { describeStickerMessage } from './stickers.js';
 
@@ -307,11 +309,37 @@ export function createFirebaseClient() {
     },
     async signInWithGoogle() {
       try {
+        if (Capacitor?.isNativePlatform?.()) {
+          const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+          let nativeResult;
+          try {
+            nativeResult = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: true });
+          } catch (nativeErr) {
+            const msg = String(nativeErr?.message || nativeErr || '');
+            const isCanceled = /cancel|12501|GetCredentialCancellationException/i.test(msg);
+            if (isCanceled) throw nativeErr;
+            nativeResult = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: false });
+          }
+          const idToken = nativeResult?.credential?.idToken;
+          if (!idToken) {
+            throw new Error('Prihlásenie cez Google nevrátilo overovací token.');
+          }
+          const credential = GoogleAuthProvider.credential(idToken);
+          const result = await signInWithCredential(auth, credential);
+          const user = mapFirebaseUser(result.user);
+          return { data: { user, session: user ? { user } : null }, error: null };
+        }
+
         const result = await signInWithPopup(auth, googleProvider);
         const user = mapFirebaseUser(result.user);
         return { data: { user, session: user ? { user } : null }, error: null };
       } catch (error) {
-        if (error?.code === 'auth/popup-closed-by-user' || error?.code === 'auth/cancelled-popup-request') {
+        const rawMessage = String(error?.message || '');
+        if (
+          error?.code === 'auth/popup-closed-by-user' ||
+          error?.code === 'auth/cancelled-popup-request' ||
+          /cancel|12501|GetCredentialCancellationException/i.test(rawMessage)
+        ) {
           return { data: { user: null, session: null }, error: buildError('Prihlásenie cez Google bolo zrušené.') };
         }
         if (error?.code === 'auth/popup-blocked') {
@@ -336,6 +364,14 @@ export function createFirebaseClient() {
     },
     async signOut() {
       await firebaseSignOut(auth);
+      if (Capacitor?.isNativePlatform?.()) {
+        try {
+          const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+          await FirebaseAuthentication.signOut();
+        } catch {
+          /* Ignore native sign-out errors. */
+        }
+      }
       return { error: null };
     },
     onAuthStateChange(callback) {

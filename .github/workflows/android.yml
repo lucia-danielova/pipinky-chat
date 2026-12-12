@@ -95,7 +95,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || '1' }}
           ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '1.0' }}
-        run: bash gradlew bundleRelease
+        run: bash gradlew assembleRelease bundleRelease
 
       - name: Clean up temporary keystore
         if: always() && steps.signing.outputs.ready == 'true'
@@ -107,4 +107,12 @@ jobs:
         with:
           name: pipinky-chat-android-release-aab
           path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Upload signed release APK artifact
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipinky-chat-android-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
