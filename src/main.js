@@ -1,6 +1,7 @@
 import { createFirebaseClient } from './firebase-backend.js';
 import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from './invite-link.js';
 import { parseMediatorError } from './mediator-error.js';
+import { playPing, registerServiceWorker, shouldNotify, showSystemNotification } from './notify.js';
 import {
   PERIMETER_STICKERS,
   STICKERS_BY_ID,
@@ -25,6 +26,7 @@ document.documentElement.style.setProperty('--harmony-bg-image', `url("${harmony
 
 const usingLocalFallback = false;
 const supabase = createFirebaseClient();
+registerServiceWorker();
 
 function isNetworkFetchError() {
   return false;
@@ -1025,6 +1027,10 @@ async function openCase(caseId, user) {
     const id = String(message.id);
     const isNew = eventType === 'INSERT' && !messages.has(id);
     if (isNew) manualChatMood = null;
+    if (isNew && shouldNotify(message, currentUser?.id)) {
+      playPing();
+      showSystemNotification(message);
+    }
     messages.set(id, message);
     trimMessages();
     renderMessages(isNew ? id : null);
@@ -1641,6 +1647,9 @@ $('#mediate-button').addEventListener('click', () => {
 });
 
 $('#message-form').addEventListener('submit', async (event) => {
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    void Notification.requestPermission().catch(() => {});
+  }
   event.preventDefault();
   clearMessage(chatError);
   clearMessage(chatNotice);
@@ -2022,7 +2031,7 @@ function showInviteStatus(message) {
 
 function buildWhatsAppShareUrl(url) {
   const title = currentCase?.title || 'súkromný rozhovor';
-  const text = `Ahoj, poďme si napísať do pipinky chat (${title}) — stačí kliknúť na tento odkaz: ${url}`;
+  const text = `Ahoj, poďme sa porozprávať v Mediačnom priestore (${title}) — stačí kliknúť na tento odkaz: ${url}`;
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 

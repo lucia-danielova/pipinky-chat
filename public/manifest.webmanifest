@@ -1,0 +1,15 @@
+{
+  "name": "Mediačný priestor – AI mediátor",
+  "short_name": "Mediačný priestor",
+  "description": "Bezpečný priestor pre vedený rozhovor a riešenie konfliktov.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F4F5F7",
+  "theme_color": "#CE6D51",
+  "lang": "sk",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

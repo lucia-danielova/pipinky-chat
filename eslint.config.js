@@ -15,5 +15,13 @@ export default [
       globals: globals.browser,
     },
   },
+  {
+    files: ['server-lib/**/*.js', 'tests/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: { ...globals.node, ...globals.browser },
+    },
+  },
   firebaseRulesPlugin.configs['flat/recommended'],
 ];

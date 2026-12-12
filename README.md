@@ -1,4 +1,4 @@
-# Pipinky Chat
+# Mediačný priestor
 
 Mobilný skupinový chat pre Android vytvorený pomocou Vite, Capacitor a Supabase.
 

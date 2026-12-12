@@ -4,9 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { createRateLimiter } from './server-lib/rate-limit.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+for (const envFile of ['.env.local', '.env']) {
+  const envPath = path.resolve(__dirname, envFile);
+  if (fs.existsSync(envPath)) process.loadEnvFile(envPath);
+}
 
 const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json');
 const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8')) as {
@@ -22,9 +28,9 @@ const ALLOWED_ORIGINS = new Set([
   'capacitor://localhost',
 ]);
 
-const MEDIATOR_MODEL = 'gemini-4-hydrogen';
+const MEDIATOR_MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
 
-const rateLimitMap = new Map<string, number>();
+const rateLimiter = createRateLimiter();
 
 interface IncomingMessage {
   sender_name?: unknown;
@@ -68,7 +74,7 @@ function createGeminiClient(): GoogleGenAI | null {
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
-    ...(apiKey.startsWith('AQ.') ? { vertexai: true } : {}),
+    ...(apiKey.startsWith('AQ.') && process.env.GEMINI_USE_VERTEX !== 'false' ? { vertexai: true } : {}),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -388,15 +394,14 @@ async function startServer() {
       return;
     }
 
-    const cooldownMs = action === 'private_coach' ? 4_000 : action === 'analyze_transcript' ? 6_000 : 10_000;
-    const rateKey = `${uid}:${action}`;
-    const now = Date.now();
-    const lastAt = rateLimitMap.get(rateKey) || 0;
-    if (now - lastAt < cooldownMs) {
-      const retryAfter = Math.max(1, Math.ceil((cooldownMs - (now - lastAt)) / 1000));
+    const limit = rateLimiter.check(uid, action);
+
+
+    if (!limit.allowed) {
+
       res.status(429).json({
         error: 'Mediátora môžete požiadať znova o chvíľu.',
-        retry_after: retryAfter,
+        retry_after: limit.retryAfter,
       });
       return;
     }
@@ -461,7 +466,7 @@ async function startServer() {
                 : []),
           ];
 
-    rateLimitMap.set(rateKey, now);
+    rateLimiter.mark(uid, action);
 
     try {
       const jsonText = await generateWithRetry(
@@ -473,7 +478,7 @@ async function startServer() {
       const result = sanitizeMediatorOutput(parsed, existingFacts, existingQuestions);
       res.json({ ok: true, result });
     } catch (error) {
-      rateLimitMap.delete(rateKey);
+      rateLimiter.release(uid, action);
       const mapped = classifyGeminiError(error);
       res.status(mapped.status).json({ error: mapped.message });
     }
