@@ -41,10 +41,20 @@ export function showSystemNotification(message) {
   try {
     if (typeof document === 'undefined' || !document.hidden) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-    new Notification(message.sender_name || 'Mediačný priestor', {
+    const title = message.sender_name || 'Mediačný priestor';
+    const options = {
       body: String(message.message || '').slice(0, 120),
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
       tag: 'mediacny-priestor-message',
-    });
+    };
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker?.ready) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.showNotification(title, options))
+        .catch(() => new Notification(title, options));
+      return;
+    }
+    new Notification(title, options);
   } catch {
     /* Notifications are best-effort. */
   }

@@ -5,6 +5,7 @@ import { cooldownFor, createRateLimiter } from '../server-lib/rate-limit.js';
 test('cooldown depends on action', () => {
   assert.equal(cooldownFor('private_coach'), 4000);
   assert.equal(cooldownFor('analyze_transcript'), 6000);
+  assert.equal(cooldownFor('push_notify'), 1500);
   assert.equal(cooldownFor('mediate'), 10000);
 });
 

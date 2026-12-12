@@ -2,6 +2,7 @@ import { createFirebaseClient } from './firebase-backend.js';
 import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from './invite-link.js';
 import { parseMediatorError } from './mediator-error.js';
 import { playPing, registerServiceWorker, shouldNotify, showSystemNotification } from './notify.js';
+import { initPushForCase, notifyCasePush } from './push.js';
 import {
   PERIMETER_STICKERS,
   STICKERS_BY_ID,
@@ -16,6 +17,8 @@ import harmonyWavesBg from './assets/images/harmony_waves_bg_1796518972792.jpg';
 import './styles.css';
 import './effects.css';
 import './effects-bold.css';
+import './effects-max.css';
+import { burstFromElement, confettiShower } from './fx.js';
 
 try {
   const bgUrl = new URL('assets/aistudio/Canva_-_download__22__b46bb7aa.jpg', document.baseURI).href;
@@ -52,9 +55,9 @@ function setGoogleButtonLabel(label) {
 function resetAuthPrompt() {
   const heading = $('#auth-heading');
   const promptText = $('#auth-prompt-text');
-  if (heading) heading.textContent = 'Začni chat za pár sekúnd';
+  if (heading) heading.textContent = 'Začni chat';
   if (promptText) {
-    promptText.textContent = 'Prihlás sa jedným klikom cez Google a hneď môžeš písať — jednoducho ako na WhatsAppe.';
+    promptText.textContent = 'Prihlás sa cez Google a píš.';
   }
   setGoogleButtonLabel('Začať cez Google');
 }
@@ -64,7 +67,7 @@ function setAuthInvitePrompt() {
   const promptText = $('#auth-prompt-text');
   if (heading) heading.textContent = 'Pozvánka do chatu';
   if (promptText) {
-    promptText.textContent = 'Stačí jeden klik cez Google a hneď sa spojíš priamo do chatu.';
+    promptText.textContent = 'Prihlás sa cez Google a vstúp do chatu.';
   }
   setGoogleButtonLabel('Vstúpiť cez Google');
 }
@@ -1006,6 +1009,7 @@ async function openCase(caseId, user) {
   onlineParticipants.clear();
   onlineParticipants.add(currentParticipant);
   renderCase(caseResponse.data);
+  void initPushForCase(caseId);
 
   const pageUrl = new URL(window.location.href);
   if (pageUrl.searchParams.has('case')) {
@@ -1033,6 +1037,7 @@ async function openCase(caseId, user) {
       playPing();
       showSystemNotification(message);
     }
+    if (isNew && message.is_mediator && Date.now() - Date.parse(message.created_at) < 20000) confettiShower();
     messages.set(id, message);
     trimMessages();
     renderMessages(isNew ? id : null);
@@ -1630,10 +1635,10 @@ async function mediate(userQuestion = '') {
   clearMessage(chatError);
   try {
     await invokeMediator({ caseId: currentCase.id, action: 'mediate', mode: modeSelect.value, userQuestion });
+    void notifyCasePush(currentCase.id, 'AI Mediátor', 'Mediátor pridal odpoveď do rozhovoru.');
     startCooldown('mediate', 20);
     if (version === caseVersion) {
       await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
-      showNotice('Vstup mediátora bol pridaný do rozhovoru.');
     }
   } catch (error) {
     if (error?.retryAfter > 0) startCooldown('mediate', error.retryAfter);
@@ -1649,6 +1654,7 @@ $('#mediate-button').addEventListener('click', () => {
 });
 
 $('#message-form').addEventListener('submit', async (event) => {
+  burstFromElement($('#send-button'));
   if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
     void Notification.requestPermission().catch(() => {});
   }
@@ -1675,6 +1681,7 @@ $('#message-form').addEventListener('submit', async (event) => {
       message,
     });
     if (error) throw error;
+    void notifyCasePush(currentCase.id, currentParticipant || 'Účastník', message);
     if (version !== caseVersion) return;
     if (messageInput.value.trim() === message) {
       messageInput.value = '';
@@ -2727,7 +2734,7 @@ function updateRoomSubtitle() {
   if (!countEl || !currentCase) return;
   const count = Array.isArray(currentCase.participants) ? currentCase.participants.length : 2;
   const word = count === 1 ? 'účastník' : count >= 2 && count <= 4 ? 'účastníci' : 'účastníkov';
-  countEl.textContent = proModeEnabled ? `${count} ${word} · AI Mediátor aktívny` : `${count} ${word}`;
+  countEl.textContent = `${count} ${word}`;
 }
 
 function applyProMode(enabled, { announce = false } = {}) {
@@ -2738,14 +2745,12 @@ function applyProMode(enabled, { announce = false } = {}) {
   if (toggleBtn) {
     toggleBtn.setAttribute('aria-pressed', String(proModeEnabled));
     const label = toggleBtn.querySelector('.pro-toggle-label');
-    if (label) label.textContent = proModeEnabled ? 'Viac funkcií ✓' : 'Viac funkcií';
+    if (label) label.textContent = proModeEnabled ? 'Viac ✓' : 'Viac';
   }
-  messageInput.placeholder = proModeEnabled ? 'Napíš správu pre skupinu alebo @mediator…' : 'Napíš správu…';
+  messageInput.placeholder = 'Napíš správu…';
   const emptyCopy = $('#chat-empty-copy');
   if (emptyCopy) {
-    emptyCopy.textContent = proModeEnabled
-      ? 'Začni pokojnou vetou, pošli nálepku alebo využi AI Mediátora.'
-      : 'Napíš prvú správu alebo pošli nálepku.';
+    emptyCopy.textContent = 'Napíš správu alebo zavolaj mediátora.';
   }
   updateRoomSubtitle();
   if (!proModeEnabled) {
@@ -2753,11 +2758,7 @@ function applyProMode(enabled, { announce = false } = {}) {
     closeMemoryPanel();
   }
   if (announce && currentCase) {
-    showNotice(
-      proModeEnabled
-        ? 'Režim PRO zapnutý — AI Mediátor, Kouč, Pamäť, Dohody a Analýza textu sú k dispozícii.'
-        : 'Klasický jednoduchý chat — pokročilé funkcie sú schované v PRO.',
-    );
+    showNotice(proModeEnabled ? 'Rozšírené funkcie zapnuté.' : 'Jednoduchý režim.');
   }
 }
 

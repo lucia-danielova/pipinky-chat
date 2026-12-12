@@ -1,6 +1,7 @@
 export const COOLDOWNS_MS = {
   private_coach: 4_000,
   analyze_transcript: 6_000,
+  push_notify: 1_500,
   default: 10_000,
 };
 

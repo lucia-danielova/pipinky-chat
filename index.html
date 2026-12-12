@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#CE6D51" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
     <meta name="description" content="Bezpečný priestor pre vedený rozhovor a riešenie konfliktov." />
     <meta property="og:title" content="Mediačný priestor" />
     <meta property="og:description" content="Bezpečný priestor pre vedený rozhovor a riešenie konfliktov." />
@@ -37,35 +38,22 @@
                   </div>
                   <div class="brand-banner-copy">
                     <span class="brand-wordmark">Mediačný priestor</span>
-                    <span class="brand-tagline">Bezpečný priestor &amp; AI mediátor</span>
+                    <span class="brand-tagline">AI mediátor</span>
                   </div>
                 </div>
               </div>
 
               <div class="showcase-bottom">
-                <h1 id="login-title" class="showcase-headline">Rozhovory, ktoré spájajú — nie rozdeľujú.</h1>
-                <p class="showcase-lead">Súkromný priestor s jemným AI mediátorom, ktorý pomáha počuť seba aj druhú stranu a premeniť napätie na dohodu.</p>
+                <h1 id="login-title" class="showcase-headline">Rozhovory, ktoré spájajú.</h1>
                 <div class="showcase-pillars">
                   <div class="pillar-item">
-                    <span class="pillar-index">01</span>
-                    <div>
-                      <strong>Ako WhatsApp</strong>
-                      <span>1 klik, pozvánka a píšeš</span>
-                    </div>
+                    <strong>Rýchly chat</strong>
                   </div>
                   <div class="pillar-item">
-                    <span class="pillar-index">02</span>
-                    <div>
-                      <strong>AI Mediátor</strong>
-                      <span>5 režimov porozumenia</span>
-                    </div>
+                    <strong>AI Mediátor</strong>
                   </div>
                   <div class="pillar-item">
-                    <span class="pillar-index">03</span>
-                    <div>
-                      <strong>Súkromný kouč</strong>
-                      <span>Osobná podpora len pre teba</span>
-                    </div>
+                    <strong>Súkromný kouč</strong>
                   </div>
                 </div>
               </div>
@@ -75,12 +63,9 @@
           <div class="lobby-column">
             <div class="lobby-card">
               <div id="lobby-signed-out" class="signed-out-card">
-                <p class="eyebrow">Vstup do priestoru</p>
-                <h2 id="auth-heading">Začni chat za pár sekúnd</h2>
-                <p id="auth-prompt-text" class="signed-out-copy">Prihlás sa jedným klikom cez Google a hneď môžeš písať — jednoducho ako na WhatsAppe.</p>
+                <h2 id="auth-heading">Začni chat</h2>
+                <p id="auth-prompt-text" class="signed-out-copy">Prihlás sa cez Google a píš.</p>
                 <button id="google-signin-button" class="button button-primary full-width" type="button">Začať cez Google <span aria-hidden="true">→</span></button>
-                <div class="trust-divider" aria-hidden="true"></div>
-                <p class="signed-out-meta">Žiadne zložité heslá · Súkromné miestnosti · Bezplatná podpora</p>
               </div>
 
               <div id="lobby-signed-in" class="signed-in-card" hidden>
@@ -107,21 +92,20 @@
                 <div id="create-panel">
                   <div class="lobby-heading">
                     <h2>Nový chat</h2>
-                    <p>Klikni nižšie a pošli odkaz druhej strane cez WhatsApp alebo SMS — bez hesiel a kódov.</p>
                   </div>
 
                   <form id="create-room-form" class="lobby-form">
                     <div class="field">
-                      <label for="create-title">Názov chatu <span class="optional-tag">(nepovinné)</span></label>
-                      <input id="create-title" type="text" maxlength="100" placeholder="Napr. Dohoda o spoločnej domácnosti · alebo nechaj prázdne" />
+                      <label for="create-title">Názov <span class="optional-tag">(nepovinné)</span></label>
+                      <input id="create-title" type="text" maxlength="100" placeholder="Napr. Domácnosť" />
                     </div>
 
-                    <button id="create-button" class="button button-primary full-width" type="submit">Začať nový chat <span aria-hidden="true">→</span></button>
-                    <button id="open-join-button" class="button button-outline full-width" type="button">Mám pozývací odkaz</button>
-                    <button id="lobby-analyze-button" class="button button-analyze full-width" type="button">Analyzovať skopírovaný rozhovor</button>
+                    <button id="create-button" class="button button-primary full-width" type="submit">Nový chat <span aria-hidden="true">→</span></button>
+                    <button id="open-join-button" class="button button-outline full-width" type="button">Pripojiť sa odkazom</button>
+                    <button id="lobby-analyze-button" class="button button-analyze full-width" type="button">Analyzovať text</button>
 
                     <div class="lobby-secondary-links">
-                      <button id="toggle-advanced-button" class="text-link" type="button" aria-expanded="false" aria-controls="create-advanced-panel">Pridať viac ľudí / upraviť mená</button>
+                      <button id="toggle-advanced-button" class="text-link" type="button" aria-expanded="false" aria-controls="create-advanced-panel">Viac účastníkov / heslo</button>
                     </div>
 
                     <div id="create-advanced-panel" class="advanced-panel" hidden>
@@ -208,7 +192,7 @@
 
               <p id="login-error" class="error-message" role="alert" hidden></p>
             </div>
-            <p class="lobby-footnote">Súkromný priestor · Tiesňová linka 112 · Národná linka pre ženy 0800 212 212</p>
+            <p class="lobby-footnote">112 · 0800 212 212 · <a href="./privacy.html" target="_blank" rel="noopener">Ochrana súkromia</a></p>
           </div>
         </div>
       </section>
@@ -260,13 +244,13 @@
               <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M10 3v2M4.5 5.5l1.4 1.4M15.5 5.5l-1.4 1.4M6 14h8a1 1 0 0 1 1 1v2H5v-2a1 1 0 0 1 1-1Zm1 0v-3a3 3 0 1 1 6 0v3"/>
               </svg>
-              <span>Tiesňová karta</span>
+              <span>SOS</span>
             </button>
             <button id="pro-mode-toggle" class="button button-pro" type="button" aria-pressed="false" title="Prepnúť pokročilé funkcie PRO (AI Mediátor, Pamäť, Dohody, Kouč)">
               <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M10 2l1.6 4.4L16 8l-4.4 1.6L10 14l-1.6-4.4L4 8l4.4-1.6L10 2Z"/>
               </svg>
-              <span class="pro-toggle-label">Viac funkcií</span>
+              <span class="pro-toggle-label">Viac</span>
             </button>
             <div class="header-more">
               <button id="header-more-toggle" class="button button-subtle header-more-toggle" type="button" aria-label="Ďalšie možnosti chatu" aria-expanded="false" aria-controls="header-more-content">⋯</button>
@@ -372,8 +356,7 @@
           <div id="inline-share-bar" class="inline-share-bar" hidden>
             <div class="inline-share-top">
               <div class="inline-share-copy">
-                <strong>Pozvi druhú stranu jedným klikom</strong>
-                <span>Pošli pozvánku cez WhatsApp alebo skopíruj odkaz — druhý človek naň len klikne a hneď píše.</span>
+                <strong>Pozvi druhú stranu</strong>
               </div>
               <button id="inline-share-dismiss" class="icon-button" type="button" aria-label="Skryť lištu zdieľania">×</button>
             </div>
@@ -397,7 +380,7 @@
               </svg>
             </div>
             <h3>Chat je pripravený</h3>
-            <p id="chat-empty-copy">Napíš prvú správu alebo pošli nálepku.</p>
+            <p id="chat-empty-copy">Napíš správu alebo zavolaj mediátora.</p>
             <div class="starter-prompts pro-only" role="group" aria-label="Rýchle začiatky rozhovoru">
               <button type="button" class="starter-chip" data-starter="Chcem sa pokojne porozprávať o tom, čo ma teraz ťaží, a nájsť spoločné riešenie.">„Chcem sa pokojne porozprávať o…“</button>
               <button type="button" class="starter-chip" data-starter="Záleží mi na našom vzťahu a chcem, aby sme sa navzájom vypočuli bez napätia.">„Záleží mi na tom, aby sme sa vypočuli.“</button>
@@ -456,7 +439,7 @@
                 </div>
                 <div class="coach-reply-card">
                   <p class="coach-reply-label">Súkromný kouč</p>
-                  <div id="coach-result" aria-live="polite">Napíš svoj návrh správy alebo otázku — pomôžem ti ju pokojne preformulovať bez toho, aby to ostatní videli.</div>
+                  <div id="coach-result" aria-live="polite">Napíš návrh správy — preformulujem ho pokojne.</div>
                 </div>
               </div>
 
@@ -526,14 +509,14 @@
             </button>
           </form>
 
-          <div class="mediator-actions pro-only">
+          <div class="mediator-actions">
             <button id="mediate-button" class="button button-mediator" type="button">
               <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M10 2l1.6 4.4L16 8l-4.4 1.6L10 14l-1.6-4.4L4 8l4.4-1.6L10 2Z"/>
               </svg>
               <span class="mediator-label">Zavolať mediátora</span>
             </button>
-            <div class="mediator-tools">
+            <div class="mediator-tools pro-only">
               <label for="mediator-mode-select">Režim</label>
               <select id="mediator-mode-select">
                 <option value="auto" selected>Automaticky</option>
@@ -564,7 +547,7 @@
         </div>
         <p class="eyebrow">Chvíľa pre seba</p>
         <h2 id="timeout-title">Doprajte si nádych</h2>
-        <p id="timeout-description">Nadýchnite sa nosom, na chvíľu zadržte dych a pomaly vydýchnite. Pokračujte vlastným tempom.</p>
+        <p id="timeout-description">Pomaly sa nadýchni a vydýchni.</p>
         <div class="timeout-durations" role="group" aria-label="Dĺžka prestávky">
           <button type="button" class="duration-button is-selected" data-minutes="1">1 min</button>
           <button type="button" class="duration-button" data-minutes="3">3 min</button>
@@ -602,7 +585,7 @@
         </form>
 
         <div id="invite-share-section" class="lobby-form" hidden>
-          <p id="invite-description">Pošlite tento odkaz druhej strane — heslo si nikto nemusí pamätať, všetko je priamo v odkaze.</p>
+          <p id="invite-description">Pošli tento odkaz druhej strane.</p>
           <div class="field">
             <div class="share-link-row">
               <input id="invite-link-input" class="share-link-input" type="text" readonly aria-label="Zdieľací odkaz do miestnosti" />
@@ -640,7 +623,7 @@
     <dialog id="agreement-dialog" class="modal-dialog" aria-labelledby="agreement-dialog-title">
       <form id="agreement-form" class="lobby-form">
         <h2 id="agreement-dialog-title">Vlastný návrh dohody</h2>
-        <p class="modal-subtitle">Napíšte konkrétne a uskutočniteľné body (každý bod na nový riadok). Ostatní účastníci ich budú môcť potvrdiť alebo navrhnúť úpravu.</p>
+        <p class="modal-subtitle">Každý bod napíš na nový riadok.</p>
         <div class="field">
           <label for="agreement-proposal-input">Body dohody</label>
           <textarea id="agreement-proposal-input" rows="5" minlength="5" maxlength="4000" placeholder="Napr.&#10;O dôležitých výdavkoch sa dohodneme vopred.&#10;V nedeľu večer si vyhradíme 20 minút na spoločné plánovanie." required></textarea>
@@ -656,7 +639,7 @@
     <dialog id="export-dialog" class="modal-dialog" aria-labelledby="export-dialog-title">
       <div class="lobby-form">
         <h2 id="export-dialog-title">Exportovať zápisnicu</h2>
-        <p class="modal-subtitle">Zápisnica obsahuje pamäť prípadu, potvrdené dohody a verejnú históriu rozhovoru (bez súkromných konzultácií).</p>
+        <p class="modal-subtitle">Obsahuje fakty, dohody a verejný chat.</p>
         <div class="export-choices">
           <button id="export-pdf-button" class="export-option" type="button">
             <strong>Uložiť ako PDF / Tlačiť</strong>
@@ -676,7 +659,7 @@
     <dialog id="delete-dialog" class="modal-dialog" aria-labelledby="delete-dialog-title">
       <div class="lobby-form">
         <h2 id="delete-dialog-title">Natrvalo zmazať prípad?</h2>
-        <p class="modal-subtitle">Táto akcia nenávratne odstráni všetky správy, pamäť prípadu aj dohody pre všetkých účastníkov.</p>
+        <p class="modal-subtitle">Odstráni všetky správy a dohody pre všetkých.</p>
         <p id="delete-error" class="error-message" role="alert" hidden></p>
         <div class="modal-actions">
           <button id="delete-cancel" class="button button-quiet" type="button">Zrušiť</button>
@@ -694,7 +677,7 @@
           </div>
           <button id="analyze-close-x" class="icon-button" type="button" aria-label="Zavrieť analýzu">×</button>
         </div>
-        <p class="modal-subtitle">Vlož skopírovanú konverzáciu (napr. z WhatsAppu, Messengera alebo SMS). AI nestranne rozanalyzuje napätie, skryté potreby oboch strán a navrhne pokojnú odpoveď.</p>
+        <p class="modal-subtitle">Vlož skopírovaný rozhovor pre nestrannú analýzu.</p>
 
         <form id="analyze-form" class="lobby-form">
           <div class="field">

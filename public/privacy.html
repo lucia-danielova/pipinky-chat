@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="sk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F05D74" />
+    <title>Ochrana súkromia · Mediačný priestor</title>
+    <style>
+      :root {
+        --bg: #fbf7f4;
+        --card: #ffffff;
+        --text: #2a2127;
+        --muted: #6c5f67;
+        --coral: #f05d74;
+        --lavender: #7263a2;
+        --border: #ebe1da;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: linear-gradient(155deg, #fff5f7 0%, var(--bg) 50%, #f3eefc 100%);
+        color: var(--text);
+        line-height: 1.65;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 22px;
+        padding: 28px 24px;
+        box-shadow: 0 18px 46px rgba(30, 21, 27, 0.08);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, var(--coral), var(--lavender));
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      h1 {
+        margin: 12px 0 4px;
+        font-size: 26px;
+        line-height: 1.25;
+      }
+      .updated {
+        margin: 0 0 22px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      h2 {
+        margin: 22px 0 8px;
+        font-size: 17px;
+        color: var(--lavender);
+      }
+      p, li {
+        font-size: 15px;
+      }
+      ul {
+        padding-left: 20px;
+        margin: 6px 0 12px;
+      }
+      .box {
+        padding: 14px 16px;
+        border-radius: 14px;
+        background: #fef2f2;
+        border: 1px solid #f5cdcf;
+        margin-top: 18px;
+      }
+      a {
+        color: var(--coral);
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="badge">Mediačný priestor</span>
+      <h1>Zásady ochrany osobných údajov</h1>
+      <p class="updated">Platné od: 12. decembra 2026 · Aplikácia: Mediačný priestor (<code>sk.pipinky.chat</code>)</p>
+
+      <p>
+        Aplikácia <strong>Mediačný priestor</strong> poskytuje súkromné chatovacie miestnosti pre vedený rozhovor a riešenie nedorozumení s voliteľnou pomocou AI mediátora a súkromného kouča. Súkromie účastníkov berieme vážne.
+      </p>
+
+      <h2>1. Aké údaje spracúvame</h2>
+      <ul>
+        <li><strong>Údaje o prihlásení (Google / Firebase Authentication):</strong> meno, e-mailová adresa a technický identifikátor používateľa (UID) potrebné na overenie prístupu do súkromných miestností.</li>
+        <li><strong>Obsah miestností (Google Cloud Firestore):</strong> názov miestnosti, zoznam účastníkov, správy, návrhy dohôd a pamäť prípadu.</li>
+        <li><strong>Upozornenia na správy (Firebase Cloud Messaging):</strong> technický push token zariadenia, aby vám telefón mohol doručiť upozornenie na novú správu aj pri zamknutej obrazovke.</li>
+      </ul>
+
+      <h2>2. Spracovanie umelou inteligenciou (Google Gemini API)</h2>
+      <p>
+        AI mediátor a súkromný kouč nebežia automaticky na pozadí pri každej správe — aktivujú sa iba vtedy, keď na ne v chate výslovne kliknete (alebo použijete <code>@mediator</code> či analýzu vloženého textu). Vtedy sa posledné správy z miestnosti alebo zadaný text odošlú šifrovane cez náš server do služby <strong>Google Gemini API</strong> výhradne za účelom vygenerovania mediačnej odpovede.
+      </p>
+      <p>
+        Vaše správy <strong>nepredávame</strong>, nepoužívame na reklamu ani na profilovanie.
+      </p>
+
+      <h2>3. Ukladanie, zabezpečenie a prístup</h2>
+      <ul>
+        <li>Všetka komunikácia medzi aplikáciou, databázou a serverom je šifrovaná cez HTTPS/TLS.</li>
+        <li>K obsahu miestnosti majú prístup iba jej prihlásení členovia s platným pozývacím odkazom a heslom (prípadne PIN-om).</li>
+        <li>Súkromná konzultácia s koučom sa neukladá do spoločného chatu, vidíte ju iba vy.</li>
+      </ul>
+
+      <h2>4. Zmazanie údajov a vaše práva</h2>
+      <p>
+        Ktorýkoľvek člen miestnosti môže kedykoľvek priamo v aplikácii cez menu <strong>⋯ → Zmazať chat</strong> natrvalo a okamžite odstrániť celú miestnosť vrátane všetkých správ, dohôd a pamäte prípadu z databázy.
+      </p>
+      <p>
+        Ak chcete požiadať o úplné odstránenie údajov svojho účtu alebo máte otázky k ochrane súkromia, kontaktujte prevádzkovateľa na adrese: <a href="mailto:luciadanielova1@gmail.com">luciadanielova1@gmail.com</a>.
+      </p>
+
+      <div class="box">
+        <strong>Dôležité upozornenie:</strong> Aplikácia slúži na každodennú komunikáciu a mediáciu. Nenahrádza lekársku, psychologickú, právnu ani krízovú pomoc. V prípade ohrozenia zdravia alebo života kontaktujte tiesňovú linku <strong>112</strong> alebo Národnú linku pre ženy zažívajúce násilie <strong>0800 212 212</strong>.
+      </div>
+    </main>
+  </body>
+</html>

@@ -18,7 +18,9 @@ const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json'
 const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8')) as {
   apiKey?: string;
   projectId?: string;
+  firestoreDatabaseId?: string;
 };
+const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId || '(default)';
 
 const ALLOWED_MODES = new Set(['auto', 'facilitate', 'reframe', 'needs', 'reality_check', 'agreement']);
 const ALLOWED_ACTIONS = new Set(['mediate', 'private_coach', 'analyze_transcript']);
@@ -482,6 +484,118 @@ async function startServer() {
       const mapped = classifyGeminiError(error);
       console.error('[mediate] Gemini error:', mapped.status, error instanceof Error ? error.message : error);
       res.status(mapped.status).json({ error: mapped.message });
+    }
+  });
+
+  const CASE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+  async function requireFirebaseUid(req: Request, res: Response): Promise<string | null> {
+    const authHeader = String(req.headers.authorization || '');
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!match) {
+      res.status(401).json({ error: 'Vyžaduje sa prihlásenie.' });
+      return null;
+    }
+    const uid = await verifyFirebaseIdToken(match[1].trim());
+    if (!uid) {
+      res.status(401).json({ error: 'Platnosť prihlásenia vypršala.' });
+      return null;
+    }
+    return uid;
+  }
+
+  app.post('/api/push/register', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+
+    const body = (req.body || {}) as { caseId?: unknown; token?: unknown; platform?: unknown };
+    const caseId = typeof body.caseId === 'string' ? body.caseId.trim() : '';
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const platform = body.platform === 'web' ? 'web' : body.platform === 'android' ? 'android' : '';
+
+    if (!CASE_ID_RE.test(caseId) || token.length < 10 || token.length > 512 || !platform) {
+      res.status(400).json({ ok: false, error: 'Neplatné parametre registrácie upozornení.' });
+      return;
+    }
+
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.json({ ok: false, configured: false });
+      return;
+    }
+
+    try {
+      const member = await isCaseMemberServer(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      if (!member) {
+        res.status(403).json({ ok: false, error: 'Prístup zamietnutý.' });
+        return;
+      }
+      await savePushToken(sa, FIRESTORE_DATABASE_ID, caseId, uid, token, platform);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[push] register error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Registrácia upozornení zlyhala.' });
+    }
+  });
+
+  app.post('/api/push/notify', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+
+    const body = (req.body || {}) as { caseId?: unknown; senderName?: unknown; messageText?: unknown };
+    const caseId = typeof body.caseId === 'string' ? body.caseId.trim() : '';
+    const senderName = typeof body.senderName === 'string' ? body.senderName.trim().slice(0, 60) : '';
+    const messageText = typeof body.messageText === 'string' ? body.messageText.trim().slice(0, 300) : '';
+
+    if (!CASE_ID_RE.test(caseId) || !senderName || !messageText) {
+      res.status(400).json({ ok: false, error: 'Neplatné parametre upozornenia.' });
+      return;
+    }
+
+    const limit = rateLimiter.check(uid, 'push_notify');
+    if (!limit.allowed) {
+      res.status(429).json({ ok: false, retry_after: limit.retryAfter });
+      return;
+    }
+    rateLimiter.mark(uid, 'push_notify');
+
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.json({ ok: false, configured: false });
+      return;
+    }
+
+    try {
+      const member = await isCaseMemberServer(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      if (!member) {
+        res.status(403).json({ ok: false, error: 'Prístup zamietnutý.' });
+        return;
+      }
+      const targets = await listOtherPushTokens(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      if (targets.length === 0) {
+        res.json({ ok: true, sent: 0 });
+        return;
+      }
+      const results = await Promise.allSettled(
+        targets.map(async (target) => {
+          const payload = buildFcmPayload({
+            token: target.token,
+            title: senderName,
+            body: messageText,
+            caseId,
+          });
+          const outcome = await sendFcmNotification(sa, payload);
+          if (outcome.unregistered) {
+            await deletePushToken(sa, FIRESTORE_DATABASE_ID, caseId, target.uid);
+          }
+          return outcome.ok;
+        }),
+      );
+      const sent = results.filter((r) => r.status === 'fulfilled' && r.value).length;
+      res.json({ ok: true, sent });
+    } catch (error) {
+      console.error('[push] notify error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Odoslanie upozornenia zlyhalo.' });
     }
   });
 
