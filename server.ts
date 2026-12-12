@@ -480,6 +480,7 @@ async function startServer() {
     } catch (error) {
       rateLimiter.release(uid, action);
       const mapped = classifyGeminiError(error);
+      console.error('[mediate] Gemini error:', mapped.status, error instanceof Error ? error.message : error);
       res.status(mapped.status).json({ error: mapped.message });
     }
   });
