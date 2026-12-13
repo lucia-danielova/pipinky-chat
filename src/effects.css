@@ -17,14 +17,10 @@
   100% { background-position: 300% 0; }
 }
 
-/* Brand wordmark gets a gradient */
+/* Brand wordmark stays crisp white on the coral banner */
 .brand-wordmark {
-  background: linear-gradient(100deg, var(--coral) 0%, var(--lavender) 60%, var(--coral-end) 100%);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmerFlow 8s linear infinite;
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(29, 21, 26, 0.25);
 }
 
 /* Cards float softly and lift on hover */
