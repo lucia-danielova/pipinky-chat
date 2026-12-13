@@ -1,3 +1,5 @@
+import { sanitizeVoiceStructuredData } from './voice.js';
+
 const STORAGE_KEY = 'mediation-local-db-v1';
 const USER_KEY = 'mediation-local-user-v1';
 const CHANNEL_NAME = 'mediation-local-realtime-v1';
@@ -858,6 +860,13 @@ export function createLocalSupabaseClient() {
             return { data: null, error: buildError('Posielaš správy príliš rýchlo. Počkaj chvíľu.') };
           }
 
+          const voiceStructured = payload.structured_data
+            ? sanitizeVoiceStructuredData(payload.structured_data)
+            : null;
+          if (payload.structured_data && !voiceStructured) {
+            return { data: null, error: buildError('Hlasová správa je príliš dlhá alebo neplatná.') };
+          }
+
           const nowIso = new Date(now).toISOString();
           const messageRow = {
             id: db.nextMessageId++,
@@ -867,7 +876,7 @@ export function createLocalSupabaseClient() {
             message: text,
             is_mediator: false,
             message_type: 'chat',
-            structured_data: null,
+            structured_data: voiceStructured,
             agreement_id: null,
             created_at: nowIso,
           };

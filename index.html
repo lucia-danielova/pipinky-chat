@@ -571,6 +571,16 @@
           <p id="chat-error" class="error-message" role="alert" hidden></p>
           <p id="chat-notice" class="notice-message" role="status" hidden></p>
 
+          <div id="voice-recorder-bar" class="voice-recorder-bar" role="region" aria-label="Nahrávanie hlasovej správy" hidden>
+            <span class="voice-rec-indicator" aria-hidden="true"></span>
+            <span class="voice-rec-label">Nahrávam</span>
+            <span id="voice-timer" class="voice-rec-timer tabular-nums">0:00</span>
+            <div class="voice-rec-actions">
+              <button id="voice-cancel-button" class="button button-quiet button-sm" type="button">Zrušiť</button>
+              <button id="voice-send-button" class="button button-primary button-sm" type="button">Odoslať</button>
+            </div>
+          </div>
+
           <form id="message-form" class="message-form">
             <button id="propose-agreement-button" class="composer-plus-btn pro-only" type="button" title="Navrhnúť vlastnú dohodu" aria-label="Navrhnúť vlastnú dohodu">
               <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
@@ -587,6 +597,13 @@
             </button>
             <label class="sr-only" for="message-input">Vaša správa</label>
             <textarea id="message-input" name="message" rows="1" maxlength="2000" placeholder="Napíš správu…" required></textarea>
+            <button id="voice-button" class="composer-voice-btn" type="button" title="Nahrať hlasovú správu" aria-label="Nahrať hlasovú správu">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="11" rx="3"/>
+                <path d="M5 10a7 7 0 0 0 14 0"/>
+                <path d="M12 17v4M9 21h6"/>
+              </svg>
+            </button>
             <button id="send-button" class="composer-send-btn" type="submit" aria-label="Odoslať správu" title="Odoslať správu">
               <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
                 <path d="M3.17 3.44a.75.75 0 0 1 .79-.12l13.2 6a.75.75 0 0 1 0 1.36l-13.2 6a.75.75 0 0 1-1.02-.92L4.6 11.2l5.65-1.2-5.65-1.2-1.66-4.56a.75.75 0 0 1 .23-.8Z"/>

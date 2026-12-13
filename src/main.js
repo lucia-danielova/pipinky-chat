@@ -10,6 +10,15 @@ import {
 } from './push.js';
 import { loadProfile, resolveProfileDisplay, saveProfile } from './profile.js';
 import {
+  MAX_VOICE_DATA_URL_LENGTH,
+  MAX_VOICE_SECONDS,
+  blobToDataUrl,
+  encodeVoiceLabel,
+  formatVoiceDuration,
+  parseVoiceMessage,
+  pickSupportedAudioMimeType,
+} from './voice.js';
+import {
   buildInitialParticipantSlots,
   clearInviteTarget,
   computeRoomParticipantStatus,
@@ -206,6 +215,14 @@ let activeStickerPackId = STICKER_PACKS[0].id;
 let stickerSending = false;
 let copyLabelResetTimer;
 let inlineCopyResetTimer;
+let mediaRecorder = null;
+let mediaStream = null;
+let voiceChunks = [];
+let voiceStartedAt = 0;
+let voiceTimerInterval;
+let voiceSending = false;
+let voiceAction = 'cancel';
+let activeVoicePlayer = null;
 const onlineParticipants = new Set();
 const messages = new Map();
 const agreements = new Map();
@@ -892,7 +909,9 @@ function renderMessage(message) {
   }
 
   const data = message.structured_data;
-  const structured = data && typeof data === 'object' && !Array.isArray(data);
+  const voiceData =
+    !message.is_mediator && message.message_type === 'chat' ? parseVoiceMessage(message) : null;
+  const structured = !voiceData && data && typeof data === 'object' && !Array.isArray(data);
   const isMediatorCard =
     message.is_mediator || message.message_type === 'mediator' || message.message_type === 'agreement' || structured;
   const isAiMediator = message.is_mediator || message.message_type === 'mediator' || structured;
@@ -941,6 +960,12 @@ function renderMessage(message) {
   time.dateTime = message.created_at;
   time.textContent = timeFormatter.format(new Date(message.created_at));
   meta.append(sender, time);
+
+  if (voiceData) {
+    article.append(meta, createVoiceBubble(voiceData));
+    row.append(createMessageAvatar(message.sender_name, isAiMediator), article);
+    return row;
+  }
 
   const body = document.createElement('p');
   body.className = 'message-body';
@@ -1296,6 +1321,8 @@ function startTimeoutCountdown(minutes) {
 
 async function closeCase() {
   caseVersion += 1;
+  cancelVoiceRecording();
+  stopActiveVoicePlayer();
   currentCase = undefined;
   currentParticipant = undefined;
   casePassword = undefined;
@@ -2038,6 +2065,332 @@ messageInput.addEventListener('keydown', (event) => {
 messageInput.addEventListener('input', () => {
   messageInput.style.height = 'auto';
   messageInput.style.height = `${Math.min(112, Math.max(42, messageInput.scrollHeight))}px`;
+});
+
+function setVoicePlayIcon(buttonEl, playing) {
+  buttonEl.replaceChildren();
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute(
+    'd',
+    playing
+      ? 'M5.5 4.25a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 .75.75v11.5a.75.75 0 0 1-.75.75h-2a.75.75 0 0 1-.75-.75V4.25Zm5.5 0a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 .75.75v11.5a.75.75 0 0 1-.75.75h-2a.75.75 0 0 1-.75-.75V4.25Z'
+      : 'M6.2 4.3a.8.8 0 0 1 1.2-.68l9.2 5.7a.8.8 0 0 1 0 1.36l-9.2 5.7a.8.8 0 0 1-1.2-.68V4.3Z',
+  );
+  svg.append(path);
+  buttonEl.append(svg);
+  buttonEl.setAttribute('aria-label', playing ? 'Pozastaviť hlasovú správu' : 'Prehrať hlasovú správu');
+}
+
+function stopActiveVoicePlayer() {
+  if (!activeVoicePlayer) return;
+  try {
+    activeVoicePlayer.audio.pause();
+  } catch {
+    // Ignore pause errors on detached audio.
+  }
+  activeVoicePlayer.resetUI();
+  activeVoicePlayer = null;
+}
+
+function createVoiceBubble(voiceData) {
+  const wrap = document.createElement('div');
+  wrap.className = 'voice-bubble';
+
+  const playBtn = document.createElement('button');
+  playBtn.type = 'button';
+  playBtn.className = 'voice-play-btn';
+  setPlayIconAndLabel(playBtn, false);
+
+  const trackWrap = document.createElement('div');
+  trackWrap.className = 'voice-track-wrap';
+
+  const seek = document.createElement('input');
+  seek.type = 'range';
+  seek.className = 'voice-seek';
+  seek.min = '0';
+  seek.max = '100';
+  seek.value = '0';
+  seek.setAttribute('aria-label', 'Posuvník hlasovej správy');
+
+  const metaRow = document.createElement('div');
+  metaRow.className = 'voice-meta-row';
+  const kindLabel = document.createElement('span');
+  kindLabel.textContent = 'Hlasová správa';
+  const durationEl = document.createElement('span');
+  durationEl.className = 'voice-duration tabular-nums';
+  durationEl.textContent = formatVoiceDuration(voiceData.duration_sec);
+  metaRow.append(kindLabel, durationEl);
+
+  trackWrap.append(seek, metaRow);
+  wrap.append(playBtn, trackWrap);
+
+  let audio = null;
+  const getTotalDuration = () =>
+    Number.isFinite(audio?.duration) && audio.duration > 0 ? audio.duration : voiceData.duration_sec;
+
+  const resetUI = () => {
+    setPlayIconAndLabel(playBtn, false);
+    seek.value = '0';
+    durationEl.textContent = formatVoiceDuration(voiceData.duration_sec);
+  };
+
+  function ensureAudio() {
+    if (audio) return audio;
+    audio = new Audio(voiceData.audio_data_url);
+    audio.preload = 'metadata';
+    audio.addEventListener('timeupdate', () => {
+      const total = getTotalDuration();
+      if (total > 0) {
+        seek.value = String(Math.min(100, Math.round((audio.currentTime / total) * 100)));
+      }
+      durationEl.textContent = formatVoiceDuration(audio.currentTime);
+    });
+    audio.addEventListener('ended', () => {
+      if (activeVoicePlayer?.audio === audio) activeVoicePlayer = null;
+      audio.currentTime = 0;
+      resetUI();
+    });
+    audio.addEventListener('error', () => {
+      if (activeVoicePlayer?.audio === audio) activeVoicePlayer = null;
+      resetUI();
+      showError(chatError, new Error('Hlasovú správu sa nepodarilo prehrať.'));
+    });
+    return audio;
+  }
+
+  playBtn.addEventListener('click', async () => {
+    const player = ensureAudio();
+    if (!player.paused) {
+      player.pause();
+      setPlayIconAndLabel(playBtn, false);
+      if (activeVoicePlayer?.audio === player) activeVoicePlayer = null;
+      return;
+    }
+    if (activeVoicePlayer && activeVoicePlayer.audio !== player) {
+      stopActiveVoicePlayer();
+    }
+    try {
+      await player.play();
+      setPlayIconAndLabel(playBtn, true);
+      activeVoicePlayer = { audio: player, resetUI };
+    } catch {
+      resetUI();
+      showError(chatError, new Error('Hlasovú správu sa nepodarilo prehrať.'));
+    }
+  });
+
+  seek.addEventListener('input', () => {
+    const player = ensureAudio();
+    const total = getTotalDuration();
+    if (total > 0) {
+      player.currentTime = (Number(seek.value) / 100) * total;
+      durationEl.textContent = formatVoiceDuration(player.currentTime);
+    }
+  });
+
+  return wrap;
+}
+
+function setPlayIconAndLabel(buttonEl, playing) {
+  setVoicePlayIcon(buttonEl, playing);
+}
+
+function stopVoiceHardware() {
+  clearInterval(voiceTimerInterval);
+  voiceTimerInterval = undefined;
+  if (mediaStream) {
+    mediaStream.getTracks().forEach((track) => {
+      try {
+        track.stop();
+      } catch {
+        // Ignore track cleanup errors.
+      }
+    });
+    mediaStream = null;
+  }
+  const recBar = $('#voice-recorder-bar');
+  const msgForm = $('#message-form');
+  const sendBtn = $('#voice-send-button');
+  const cancelBtn = $('#voice-cancel-button');
+  const timerEl = $('#voice-timer');
+  if (recBar) recBar.hidden = true;
+  if (msgForm) msgForm.hidden = false;
+  if (sendBtn) {
+    sendBtn.disabled = false;
+    sendBtn.textContent = 'Odoslať';
+  }
+  if (cancelBtn) cancelBtn.disabled = false;
+  if (timerEl) timerEl.textContent = '0:00';
+}
+
+function cancelVoiceRecording() {
+  voiceAction = 'cancel';
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    try {
+      mediaRecorder.stop();
+    } catch {
+      mediaRecorder = null;
+      voiceChunks = [];
+      stopVoiceHardware();
+    }
+  } else {
+    mediaRecorder = null;
+    voiceChunks = [];
+    stopVoiceHardware();
+  }
+}
+
+async function sendVoiceRecording(blob, actualMime, durationSec, version) {
+  if (!currentCase || !currentUser || version !== caseVersion) return;
+  voiceSending = true;
+  try {
+    const dataUrl = await blobToDataUrl(blob);
+    if (dataUrl.length > MAX_VOICE_DATA_URL_LENGTH) {
+      throw new Error('Hlasová správa je príliš dlhá. Skús kratšiu nahrávku.');
+    }
+    const label = encodeVoiceLabel(durationSec);
+    const { error } = await supabase.from('chat_messages').insert({
+      case_id: currentCase.id,
+      sender_id: currentUser.id,
+      message: label,
+      structured_data: {
+        kind: 'voice',
+        audio_data_url: dataUrl,
+        duration_sec: durationSec,
+        mime_type: actualMime || 'audio/webm',
+      },
+    });
+    if (error) throw error;
+    void notifyCasePush(currentCase.id, currentParticipant || 'Účastník', label);
+    if (version !== caseVersion) return;
+    await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
+  } catch (error) {
+    if (version === caseVersion) showError(chatError, error);
+  } finally {
+    voiceSending = false;
+  }
+}
+
+async function startVoiceRecording() {
+  if (!currentCase || !currentUser || voiceSending || mediaRecorder) return;
+  clearMessage(chatError);
+  clearMessage(chatNotice);
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    showError(chatError, new Error('Tento prehliadač alebo zariadenie nepodporuje nahrávanie zvuku.'));
+    return;
+  }
+
+  const version = caseVersion;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    showError(
+      chatError,
+      new Error('Nepodarilo sa získať prístup k mikrofónu. Povoľ mikrofón v nastaveniach.'),
+    );
+    return;
+  }
+  if (version !== caseVersion) {
+    stream.getTracks().forEach((t) => t.stop());
+    return;
+  }
+
+  mediaStream = stream;
+  voiceChunks = [];
+  voiceAction = 'cancel';
+  const preferredMime = pickSupportedAudioMimeType();
+  try {
+    mediaRecorder = new MediaRecorder(stream, {
+      ...(preferredMime ? { mimeType: preferredMime } : {}),
+      audioBitsPerSecond: 16000,
+    });
+  } catch {
+    try {
+      mediaRecorder = new MediaRecorder(stream);
+    } catch {
+      stopVoiceHardware();
+      showError(chatError, new Error('Nahrávanie hlasovej správy nie je na tomto zariadení dostupné.'));
+      return;
+    }
+  }
+
+  const recorder = mediaRecorder;
+  const recordedMime = recorder.mimeType || preferredMime || 'audio/webm';
+  voiceStartedAt = Date.now();
+
+  recorder.ondataavailable = (event) => {
+    if (event.data && event.data.size > 0) voiceChunks.push(event.data);
+  };
+  recorder.onstop = () => {
+    const shouldSend = voiceAction === 'send' && version === caseVersion;
+    const chunks = [...voiceChunks];
+    const durationSec = Math.max(
+      1,
+      Math.min(MAX_VOICE_SECONDS, Math.round((Date.now() - voiceStartedAt) / 1000)),
+    );
+    mediaRecorder = null;
+    voiceChunks = [];
+    stopVoiceHardware();
+
+    if (shouldSend && chunks.length > 0) {
+      const blob = new Blob(chunks, { type: recordedMime });
+      void sendVoiceRecording(blob, recordedMime, durationSec, version);
+    }
+  };
+
+  recorder.start(250);
+  const recBar = $('#voice-recorder-bar');
+  const msgForm = $('#message-form');
+  const timerEl = $('#voice-timer');
+  if (msgForm) msgForm.hidden = true;
+  if (recBar) recBar.hidden = false;
+  if (timerEl) timerEl.textContent = '0:00';
+
+  voiceTimerInterval = setInterval(() => {
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - voiceStartedAt) / 1000));
+    if (timerEl) timerEl.textContent = formatVoiceDuration(elapsedSec);
+    if (elapsedSec >= MAX_VOICE_SECONDS) {
+      finishVoiceRecording(true);
+    }
+  }, 250);
+}
+
+function finishVoiceRecording(shouldSend) {
+  if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+    stopVoiceHardware();
+    mediaRecorder = null;
+    return;
+  }
+  voiceAction = shouldSend ? 'send' : 'cancel';
+  if (shouldSend) {
+    const sendBtn = $('#voice-send-button');
+    const cancelBtn = $('#voice-cancel-button');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Odosielam…';
+    }
+    if (cancelBtn) cancelBtn.disabled = true;
+  }
+  mediaRecorder.stop();
+}
+
+$('#voice-button')?.addEventListener('click', () => {
+  void startVoiceRecording();
+});
+
+$('#voice-cancel-button')?.addEventListener('click', () => {
+  finishVoiceRecording(false);
+});
+
+$('#voice-send-button')?.addEventListener('click', () => {
+  finishVoiceRecording(true);
 });
 
 document.querySelectorAll('.starter-chip').forEach((chip) => {
