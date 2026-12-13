@@ -17,7 +17,7 @@
   </head>
   <body>
     <main class="app-shell">
-      <section id="login-view" class="login-view" aria-labelledby="login-title">
+      <section id="login-view" class="login-view" data-auth="out" aria-labelledby="login-title">
         <div class="login-stage">
           <div class="login-showcase">
             <div class="showcase-media">
@@ -68,29 +68,65 @@
                 <button id="google-signin-button" class="button button-primary full-width" type="button">Začať cez Google <span aria-hidden="true">→</span></button>
               </div>
 
-              <div id="lobby-signed-in" class="signed-in-card" hidden>
-                <div class="account-strip">
-                  <div class="auth-user-info">
-                    <span class="auth-avatar" aria-hidden="true">
-                      <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor">
-                        <path d="M10 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-3.86 0-7 2.02-7 4.5V18h14v-1.5C17 14.02 13.86 12 10 12Z"/>
+              <div id="lobby-signed-in" class="signed-in-card wa-home-shell" hidden>
+                <header class="wa-home-header">
+                  <div class="wa-home-brand">
+                    <div class="wa-home-logo" aria-hidden="true">
+                      <svg viewBox="0 0 28 28" width="20" height="20" fill="none">
+                        <path d="M14 4C8.477 4 4 8.029 4 13c0 2.275.94 4.354 2.49 5.94L5.5 23.5l4.94-1.48C11.53 22.33 12.74 22.5 14 22.5c5.523 0 10-4.029 10-9.5S19.523 4 14 4Z" fill="#ffffff"/>
+                        <path d="M14 17.4s-3.7-2.22-3.7-4.62c0-1.2.94-2.13 2.08-2.13.73 0 1.35.38 1.62.94.27-.56.89-.94 1.62-.94 1.14 0 2.08.93 2.08 2.13 0 2.4-3.7 4.62-3.7 4.62Z" fill="#F25C74"/>
                       </svg>
-                    </span>
-                    <span id="auth-user-label" class="auth-user-label"></span>
+                    </div>
+                    <div class="wa-home-titles">
+                      <span class="wa-home-title">Mediačný priestor</span>
+                      <span id="auth-user-label" class="wa-home-user"></span>
+                    </div>
                   </div>
-                  <button id="google-signout-button" class="text-link" type="button">Odhlásiť</button>
+                  <div class="wa-home-actions">
+                    <button id="open-join-button" class="wa-header-btn" type="button" title="Pripojiť sa cez pozývací odkaz">Odkaz</button>
+                    <button id="lobby-analyze-button" class="wa-header-btn" type="button" title="Analyzovať skopírovaný rozhovor">Analýza</button>
+                    <button id="google-signout-button" class="wa-header-btn wa-header-btn-quiet" type="button">Odhlásiť</button>
+                  </div>
+                </header>
+
+                <div id="chats-home-panel" class="wa-chats-panel">
+                  <div id="chat-search-wrap" class="wa-search-wrap" hidden>
+                    <svg class="wa-search-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="9" cy="9" r="6"/>
+                      <path d="m14 14 3.5 3.5"/>
+                    </svg>
+                    <input id="chat-search-input" class="wa-search-input" type="search" placeholder="Hľadať v chatoch…" aria-label="Hľadať v chatoch" />
+                  </div>
+
+                  <div id="recent-cases" class="wa-chats-list-wrap" hidden>
+                    <div class="wa-section-label">Tvoje chaty</div>
+                    <div id="recent-cases-list" class="wa-chats-list" role="list"></div>
+                  </div>
+
+                  <div id="chats-empty-state" class="wa-empty-state">
+                    <div class="wa-empty-icon" aria-hidden="true">
+                      <svg viewBox="0 0 28 28" width="28" height="28" fill="none">
+                        <path d="M14 4C8.477 4 4 8.029 4 13c0 2.275.94 4.354 2.49 5.94L5.5 23.5l4.94-1.48C11.53 22.33 12.74 22.5 14 22.5c5.523 0 10-4.029 10-9.5S19.523 4 14 4Z" fill="currentColor" opacity=".2"/>
+                        <path d="M14 17.2s-3.6-2.16-3.6-4.48c0-1.16.92-2.07 2.02-2.07.71 0 1.32.37 1.58.92.26-.55.87-.92 1.58-.92 1.1 0 2.02.91 2.02 2.07 0 2.32-3.6 4.48-3.6 4.48Z" fill="currentColor"/>
+                      </svg>
+                    </div>
+                    <h3 id="chats-empty-title">Zatiaľ žiadne chaty</h3>
+                    <p id="chats-empty-copy">Vytvor nový rozhovor a pošli pozvánku druhej strane.</p>
+                    <div class="wa-empty-actions">
+                      <button id="empty-create-button" class="button button-primary" type="button">+ Nový chat</button>
+                      <button id="empty-join-button" class="button button-outline" type="button">Pripojiť sa odkazom</button>
+                    </div>
+                  </div>
+
+                  <button id="open-create-fab" class="wa-fab" type="button" aria-label="Vytvoriť nový chat">
+                    <span class="wa-fab-plus" aria-hidden="true">+</span>
+                    <span>Nový chat</span>
+                  </button>
                 </div>
 
-                <div id="recent-cases" class="recent-cases" hidden>
-                  <div class="recent-header">
-                    <p class="eyebrow">Tvoje chaty</p>
-                    <button id="clear-recent-button" class="text-link" type="button">Skryť</button>
-                  </div>
-                  <div id="recent-cases-list" class="recent-list"></div>
-                </div>
-
-                <div id="create-panel">
-                  <div class="lobby-heading">
+                <div id="create-panel" class="wa-subpanel" hidden>
+                  <div class="join-header-row">
+                    <button id="back-from-create-button" class="text-link" type="button">← Späť na chaty</button>
                     <h2>Nový chat</h2>
                   </div>
 
@@ -101,8 +137,6 @@
                     </div>
 
                     <button id="create-button" class="button button-primary full-width" type="submit">Nový chat <span aria-hidden="true">→</span></button>
-                    <button id="open-join-button" class="button button-outline full-width" type="button">Pripojiť sa odkazom</button>
-                    <button id="lobby-analyze-button" class="button button-analyze full-width" type="button">Analyzovať text</button>
 
                     <div class="lobby-secondary-links">
                       <button id="toggle-advanced-button" class="text-link" type="button" aria-expanded="false" aria-controls="create-advanced-panel">Viac účastníkov / heslo</button>
@@ -141,9 +175,9 @@
                   </form>
                 </div>
 
-                <div id="join-panel" hidden>
+                <div id="join-panel" class="wa-subpanel" hidden>
                   <div class="join-header-row">
-                    <button id="back-to-create-button" class="text-link" type="button">← Späť</button>
+                    <button id="back-to-create-button" class="text-link" type="button">← Späť na chaty</button>
                     <h2 id="join-panel-title">Pripojiť sa cez odkaz</h2>
                   </div>
 

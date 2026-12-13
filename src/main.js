@@ -4,6 +4,12 @@ import { parseMediatorError } from './mediator-error.js';
 import { playPing, registerServiceWorker, shouldNotify, showSystemNotification } from './notify.js';
 import { initPushForCase, notifyCasePush } from './push.js';
 import {
+  formatChatTime,
+  getAvatarInitials,
+  getAvatarVariant,
+  summarizeLastMessage,
+} from './chat-list-format.js';
+import {
   PERIMETER_STICKERS,
   STICKERS_BY_ID,
   STICKER_PACKS,
@@ -18,6 +24,7 @@ import './styles.css';
 import './effects.css';
 import './effects-bold.css';
 import './effects-max.css';
+import './chats-home.css';
 import { burstFromElement, confettiShower } from './fx.js';
 
 try {
@@ -83,6 +90,7 @@ function updateAuthBar(user) {
   const signedInCard = $('#lobby-signed-in');
   const userLabel = $('#auth-user-label');
   if (!signedOutCard || !signedInCard || !userLabel) return;
+  loginView.dataset.auth = user ? 'in' : 'out';
   if (user) {
     currentUser = user;
     signedOutCard.hidden = true;
@@ -91,6 +99,10 @@ function updateAuthBar(user) {
     const firstInput = participantsInputs?.querySelector('input');
     if (firstInput && (!firstInput.value.trim() || firstInput.value.trim() === 'Ja')) {
       firstInput.value = defaultCreatorName(user);
+    }
+    if (!pendingInviteFromLink && !currentCase) {
+      switchTab('chats');
+      renderRecentCases();
     }
   } else {
     signedOutCard.hidden = false;
@@ -291,9 +303,11 @@ function loadRecentCases() {
   }
 }
 
-function saveRecentCase(caseData, participantName, password = '') {
+function saveRecentCase(caseData, participantName, password = '', extra = {}) {
   const existing = loadRecentCases().find((item) => item.id === caseData.id);
   const rememberedPassword = password || casePassword || existing?.password || '';
+  const lastMessage = extra.lastMessage ?? existing?.lastMessage ?? '';
+  const updatedAt = extra.updatedAt ?? Date.now();
   const list = loadRecentCases().filter((item) => item.id !== caseData.id);
   list.unshift({
     id: caseData.id,
@@ -301,9 +315,30 @@ function saveRecentCase(caseData, participantName, password = '') {
     title: caseData.title,
     participantName,
     ...(rememberedPassword ? { password: rememberedPassword } : {}),
-    updatedAt: Date.now(),
+    ...(lastMessage ? { lastMessage } : {}),
+    updatedAt,
   });
-  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 6)));
+  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 30)));
+  renderRecentCases();
+}
+
+function updateRecentCasePreview(caseId, message) {
+  if (!caseId || !message) return;
+  const list = loadRecentCases();
+  const index = list.findIndex((item) => item.id === caseId);
+  if (index === -1) return;
+  const summary = summarizeLastMessage(message);
+  const parsedTime = Date.parse(message.created_at);
+  const msgTime = Number.isFinite(parsedTime) ? parsedTime : Date.now();
+  const updatedItem = {
+    ...list[index],
+    ...(summary ? { lastMessage: summary } : {}),
+    updatedAt: Math.max(Number(list[index].updatedAt) || 0, msgTime),
+  };
+  list.splice(index, 1);
+  list.unshift(updatedItem);
+  list.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 30)));
   renderRecentCases();
 }
 
@@ -320,25 +355,79 @@ function removeRecentCase(caseId) {
 function renderRecentCases() {
   const container = $('#recent-cases');
   const listEl = $('#recent-cases-list');
-  const items = loadRecentCases();
+  const searchWrap = $('#chat-search-wrap');
+  const searchInput = $('#chat-search-input');
+  const emptyState = $('#chats-empty-state');
+  const emptyTitle = $('#chats-empty-title');
+  const emptyCopy = $('#chats-empty-copy');
+  if (!container || !listEl) return;
+
+  const allItems = loadRecentCases().sort(
+    (a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0),
+  );
+  const query = (searchInput?.value || '').trim().toLowerCase();
+  const items = query
+    ? allItems.filter((item) =>
+        `${item.title || ''} ${item.case_code || ''} ${item.participantName || ''} ${item.lastMessage || ''}`
+          .toLowerCase()
+          .includes(query),
+      )
+    : allItems;
+
+  if (searchWrap) searchWrap.hidden = allItems.length === 0;
   listEl.replaceChildren();
   container.hidden = items.length === 0;
+
+  if (emptyState) {
+    emptyState.hidden = items.length > 0;
+    if (items.length === 0) {
+      if (emptyTitle) {
+        emptyTitle.textContent = query ? 'Nenašiel sa žiadny chat' : 'Zatiaľ žiadne chaty';
+      }
+      if (emptyCopy) {
+        emptyCopy.textContent = query
+          ? 'Skús iný názov alebo vymaž hľadanie.'
+          : 'Vytvor nový rozhovor a pošli pozvánku druhej strane.';
+      }
+    }
+  }
+
   for (const item of items) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'recent-item';
+    btn.className = 'recent-item wa-chat-row';
+    btn.setAttribute('role', 'listitem');
+
+    const avatar = document.createElement('span');
+    avatar.className = `wa-chat-avatar wa-av-${getAvatarVariant(item.case_code || item.id)}`;
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = getAvatarInitials(item.title || item.participantName);
+
     const main = document.createElement('div');
-    main.className = 'recent-item-main';
+    main.className = 'wa-chat-main';
+
+    const top = document.createElement('div');
+    top.className = 'wa-chat-top';
     const title = document.createElement('strong');
-    title.textContent = item.title;
-    const meta = document.createElement('span');
-    meta.className = 'recent-item-meta';
-    meta.textContent = `${item.case_code} · ${item.participantName}`;
-    main.append(title, meta);
-    const action = document.createElement('span');
-    action.className = 'recent-item-action';
-    action.textContent = 'Otvoriť →';
-    btn.append(main, action);
+    title.className = 'wa-chat-title';
+    title.textContent = item.title || 'Súkromný rozhovor';
+    const time = document.createElement('span');
+    time.className = 'wa-chat-time';
+    time.textContent = formatChatTime(item.updatedAt);
+    top.append(title, time);
+
+    const preview = document.createElement('span');
+    preview.className = 'wa-chat-preview';
+    preview.textContent = item.lastMessage || `${item.case_code} · ${item.participantName || 'Účastník'}`;
+
+    main.append(top, preview);
+
+    const chevron = document.createElement('span');
+    chevron.className = 'wa-chat-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.textContent = '›';
+
+    btn.append(avatar, main, chevron);
     btn.addEventListener('click', () => {
       void resumeRecentCase(item);
     });
@@ -380,11 +469,13 @@ async function resumeRecentCase(item) {
   }
 }
 
-function switchTab(tab) {
-  const isCreate = tab === 'create';
-  $('#create-panel').hidden = !isCreate;
-  $('#join-panel').hidden = isCreate;
-  if (!isCreate) {
+function switchTab(tab = 'chats') {
+  const target = tab === 'create' || tab === 'join' ? tab : 'chats';
+  const chatsHome = $('#chats-home-panel');
+  if (chatsHome) chatsHome.hidden = target !== 'chats';
+  $('#create-panel').hidden = target !== 'create';
+  $('#join-panel').hidden = target !== 'join';
+  if (target === 'join') {
     joinForm.hidden = false;
     $('#join-panel-title').textContent = 'Pripojiť sa cez odkaz';
   }
@@ -434,7 +525,7 @@ function setLobbyBusy(busy) {
   lobbyBusy = busy;
   document
     .querySelectorAll(
-      '#google-signin-button, #google-signout-button, #toggle-advanced-button, #open-join-button, #back-to-create-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-pin-form input, #join-pin-form button, .recent-item',
+      '#google-signin-button, #google-signout-button, #toggle-advanced-button, #open-join-button, #back-to-create-button, #back-from-create-button, #open-create-fab, #empty-create-button, #empty-join-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-pin-form input, #join-pin-form button, .recent-item',
     )
     .forEach((element) => {
       element.disabled = busy;
@@ -1040,6 +1131,7 @@ async function openCase(caseId, user) {
       showSystemNotification(message);
     }
     if (isNew && message.is_mediator && Date.now() - Date.parse(message.created_at) < 20000) confettiShower();
+    if (isNew) updateRecentCasePreview(caseId, message);
     messages.set(id, message);
     trimMessages();
     renderMessages(isNew ? id : null);
@@ -1134,6 +1226,10 @@ async function loadCaseData(caseId, version) {
     const id = String(message.id);
     if (messages.get(id) === messageSnapshot.get(id)) messages.set(id, message);
   });
+  if (messageResponse.data.length > 0) {
+    const latest = [...messageResponse.data].sort((a, b) => Number(b.id) - Number(a.id))[0];
+    if (latest) updateRecentCasePreview(caseId, latest);
+  }
   agreementResponse.data.forEach((agreement) => {
     if (agreements.get(agreement.id) === agreementSnapshot.get(agreement.id)) {
       agreements.set(agreement.id, agreement);
@@ -1219,7 +1315,7 @@ async function closeCase() {
   syncModeBarUI();
   chatView.hidden = true;
   loginView.hidden = false;
-  switchTab('create');
+  switchTab('chats');
   renderRecentCases();
   await stopping;
 }
@@ -1266,6 +1362,27 @@ $('#toggle-advanced-button').addEventListener('click', () => {
   $('#toggle-advanced-button').textContent = opening ? 'Skryť možnosti' : 'Pridať viac ľudí / upraviť mená';
 });
 
+$('#open-create-fab')?.addEventListener('click', () => {
+  switchTab('create');
+  $('#create-title')?.focus();
+});
+
+$('#empty-create-button')?.addEventListener('click', () => {
+  switchTab('create');
+  $('#create-title')?.focus();
+});
+
+$('#empty-join-button')?.addEventListener('click', () => {
+  resetJoinPreview();
+  switchTab('join');
+  $('#join-case-code')?.focus();
+});
+
+$('#back-from-create-button')?.addEventListener('click', () => {
+  switchTab('chats');
+  renderRecentCases();
+});
+
 $('#open-join-button').addEventListener('click', () => {
   resetJoinPreview();
   switchTab('join');
@@ -1274,7 +1391,12 @@ $('#open-join-button').addEventListener('click', () => {
 
 $('#back-to-create-button').addEventListener('click', () => {
   resetJoinPreview();
-  switchTab('create');
+  switchTab('chats');
+  renderRecentCases();
+});
+
+$('#chat-search-input')?.addEventListener('input', () => {
+  renderRecentCases();
 });
 
 $('#add-participant-button').addEventListener('click', () => {
@@ -1303,7 +1425,7 @@ function bindPasswordToggle(buttonSelector, inputSelector) {
 bindPasswordToggle('#toggle-create-password', '#create-password');
 bindPasswordToggle('#toggle-join-password', '#join-password');
 
-$('#clear-recent-button').addEventListener('click', () => {
+$('#clear-recent-button')?.addEventListener('click', () => {
   safeStorageRemove(localStorage, recentCasesKey);
   renderRecentCases();
 });
