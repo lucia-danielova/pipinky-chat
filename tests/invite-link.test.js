@@ -48,6 +48,18 @@ test('parseInviteInput extracts code and password from pasted shareable URL or m
   });
 });
 
+test('buildInviteUrl and parseInviteFromLocation preserve optional title and inviter in hash', () => {
+  const url = buildInviteUrl('https://example.com', '/pipinky-chat/', 'MED-ABCDEF', 'pokoj-12', {
+    title: 'Rodičovská dohoda',
+    inviter: 'Lucia',
+  });
+  const parsed = parseInviteFromLocation(new URL(url));
+  assert.equal(parsed.code, 'MED-ABCDEF');
+  assert.equal(parsed.password, 'pokoj-12');
+  assert.equal(parsed.title, 'Rodičovská dohoda');
+  assert.equal(parsed.inviter, 'Lucia');
+});
+
 test('end-to-end: create new chat, generate shareable link, join via link, and exchange messages', async () => {
   const sharedStorage = new Map();
   globalThis.localStorage = {

@@ -1,13 +1,21 @@
 const CASE_CODE_EXACT = /^MED-[A-F0-9]{6}$/;
 const CASE_CODE_SEARCH = /\b(MED-[A-Fa-f0-9]{6})\b/i;
 
-export function buildInviteUrl(origin, pathname, code, password) {
+export function buildInviteUrl(origin, pathname, code, password, meta = {}) {
   const normalizedCode = String(code || '').trim().toUpperCase();
   const basePath = `${origin || ''}${pathname || '/'}`;
   const params = new URLSearchParams();
   params.set('invite', normalizedCode);
   if (password) {
     params.set('p', String(password));
+  }
+  const title = typeof meta?.title === 'string' ? meta.title.trim().slice(0, 80) : '';
+  if (title) {
+    params.set('t', title);
+  }
+  const inviter = typeof meta?.inviter === 'string' ? meta.inviter.trim().slice(0, 40) : '';
+  if (inviter) {
+    params.set('from', inviter);
   }
   return `${basePath}#${params.toString()}`;
 }
@@ -20,9 +28,13 @@ export function parseInviteFromLocation(locationLike) {
     if (rawInvite !== null) {
       const code = rawInvite.trim().toUpperCase();
       if (CASE_CODE_EXACT.test(code)) {
+        const title = (hashParams.get('t') || '').trim().slice(0, 80);
+        const inviter = (hashParams.get('from') || '').trim().slice(0, 40);
         return {
           code,
           password: hashParams.get('p') || '',
+          ...(title ? { title } : {}),
+          ...(inviter ? { inviter } : {}),
           source: 'hash',
         };
       }

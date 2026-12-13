@@ -8,6 +8,7 @@ import {
   formatParticipantCount,
   loadInviteTarget,
   markInviteSent,
+  shouldAutoCloseShareBar,
 } from '../src/room-participants.js';
 
 function createMemoryStorage() {
@@ -110,4 +111,11 @@ test('invite lifecycle tracks 1st -> 2nd -> 3rd participant and caps at 8', () =
   assert.equal(fullStatus.countLabel, '8 účastníkov');
   assert.equal(fullStatus.hasPendingInvite, false);
   assert.equal(fullStatus.canInviteMore, false);
+});
+
+test('shouldAutoCloseShareBar triggers when 2nd or subsequent participant joins', () => {
+  assert.equal(shouldAutoCloseShareBar({ prevCount: 1, nextCount: 1 }), false);
+  assert.equal(shouldAutoCloseShareBar({ prevCount: 1, nextCount: 2 }), true);
+  assert.equal(shouldAutoCloseShareBar({ prevCount: 2, nextCount: 2 }), false);
+  assert.equal(shouldAutoCloseShareBar({ prevCount: 2, nextCount: 3 }), true);
 });

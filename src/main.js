@@ -43,7 +43,14 @@ import {
   computeRoomParticipantStatus,
   loadInviteTarget,
   markInviteSent,
+  shouldAutoCloseShareBar,
 } from './room-participants.js';
+import {
+  buildDemoMediatorReply,
+  buildDemoPartnerReply,
+  createDemoScenario,
+  softenDemoDraft,
+} from './demo-mode.js';
 import {
   formatChatTime,
   getAvatarInitials,
@@ -104,6 +111,9 @@ function switchToLocalFallback() {
 }
 
 let pendingInviteFromLink = null;
+let pendingInviteDisplayName = '';
+let isDemoMode = false;
+let demoNextMessageId = 100;
 
 function setGoogleButtonLabel(label) {
   const button = $('#google-signin-button');
@@ -117,21 +127,46 @@ function setGoogleButtonLabel(label) {
 function resetAuthPrompt() {
   const heading = $('#auth-heading');
   const promptText = $('#auth-prompt-text');
-  if (heading) heading.textContent = 'Začni chat';
+  const inviteCard = $('#invite-landing-card');
+  const tryDemoBtn = $('#try-demo-button');
+  const privacyNote = $('#invite-privacy-note');
+  if (inviteCard) inviteCard.hidden = true;
+  if (tryDemoBtn) tryDemoBtn.hidden = false;
+  if (privacyNote) privacyNote.hidden = true;
+  if (heading) {
+    heading.hidden = false;
+    heading.textContent = 'Začni chat';
+  }
   if (promptText) {
+    promptText.hidden = false;
     promptText.textContent = 'Prihlás sa cez Google a píš.';
   }
   setGoogleButtonLabel('Začať cez Google');
 }
 
-function setAuthInvitePrompt() {
+function setAuthInvitePrompt(invite = pendingInviteFromLink) {
   const heading = $('#auth-heading');
   const promptText = $('#auth-prompt-text');
-  if (heading) heading.textContent = 'Pozvánka do chatu';
-  if (promptText) {
-    promptText.textContent = 'Prihlás sa cez Google a vstúp do chatu.';
+  const inviteCard = $('#invite-landing-card');
+  const inviteTitle = $('#invite-landing-title');
+  const inviteMeta = $('#invite-landing-meta');
+  const tryDemoBtn = $('#try-demo-button');
+  const privacyNote = $('#invite-privacy-note');
+  if (inviteCard) inviteCard.hidden = false;
+  if (tryDemoBtn) tryDemoBtn.hidden = true;
+  if (privacyNote) privacyNote.hidden = false;
+  if (heading) heading.hidden = true;
+  if (promptText) promptText.hidden = true;
+  if (inviteTitle) {
+    inviteTitle.textContent = invite?.title || 'Súkromný rozhovor';
   }
-  setGoogleButtonLabel('Vstúpiť cez Google');
+  if (inviteMeta) {
+    const inviterPart = invite?.inviter
+      ? `${invite.inviter} ťa pozýva na pokojný rozhovor`
+      : 'Bol(a) si pozvaný/á do súkromného rozhovoru';
+    inviteMeta.textContent = invite?.code ? `${inviterPart} · ${invite.code}` : inviterPart;
+  }
+  setGoogleButtonLabel('Vstúpiť do rozhovoru cez Google');
 }
 
 function defaultCreatorName(user = currentUser) {
@@ -875,6 +910,7 @@ function syncPresenceFromChannel() {
   }
 
   const prevKey = joinedParticipants.join('\0');
+  const prevJoinedCount = joinedParticipants.length;
   const memberSet = new Set();
   if (typeof channel?.membersState === 'function') {
     for (const entry of channel.membersState() || []) {
@@ -886,6 +922,14 @@ function syncPresenceFromChannel() {
   const nextJoined = [...memberSet];
   const changed = prevKey !== nextJoined.join('\0');
   joinedParticipants = nextJoined;
+
+  if (shouldAutoCloseShareBar({ prevCount: prevJoinedCount, nextCount: nextJoined.length })) {
+    shareBarPinnedOpen = false;
+    shareBarDismissed = true;
+    if (prevJoinedCount > 0 && currentCase) {
+      showNotice('Druhá strana sa pripojila do rozhovoru.');
+    }
+  }
 
   updateRoomSubtitle();
   renderPresence();
@@ -950,22 +994,24 @@ function renderMemoryPanel() {
 
 function renderCase(data) {
   currentCase = data;
-  safeStorageSet(
-    sessionStorage,
-    sessionCaseKey,
-    JSON.stringify({
-      id: data.id,
-      case_code: data.case_code,
-      title: data.title,
-      participantName: currentParticipant,
-      ownerUid: currentUser?.id || '',
-      ...(casePassword ? { password: casePassword } : {}),
-      participants: data.participants,
-      phase: data.phase,
-      pace_status: data.pace_status,
-    }),
-  );
-  if (currentParticipant) saveRecentCase(data, currentParticipant);
+  if (!isDemoMode) {
+    safeStorageSet(
+      sessionStorage,
+      sessionCaseKey,
+      JSON.stringify({
+        id: data.id,
+        case_code: data.case_code,
+        title: data.title,
+        participantName: currentParticipant,
+        ownerUid: currentUser?.id || '',
+        ...(casePassword ? { password: casePassword } : {}),
+        participants: data.participants,
+        phase: data.phase,
+        pace_status: data.pace_status,
+      }),
+    );
+    if (currentParticipant) saveRecentCase(data, currentParticipant);
+  }
   $('#case-title-display').textContent = data.title;
   $('#case-code-badge').textContent = data.case_code;
   $('#current-user').textContent = currentParticipant;
@@ -1212,6 +1258,27 @@ function appendMessageReactionsBar(article, message, targetReactions = [], { isO
       if (!currentCase || !currentUser || alreadySent) return;
       btn.disabled = true;
       clearMessage(chatError);
+      if (isDemoMode) {
+        const id = ++demoNextMessageId;
+        messages.set(String(id), {
+          id,
+          case_id: currentCase.id,
+          sender_id: currentUser.id,
+          sender_name: currentParticipant || 'Lucia',
+          message: def.label,
+          is_mediator: false,
+          message_type: 'chat',
+          structured_data: {
+            kind: 'reaction',
+            target_message_id: String(message.id),
+            reaction_id: def.id,
+          },
+          agreement_id: null,
+          created_at: new Date().toISOString(),
+        });
+        renderMessages();
+        return;
+      }
       try {
         const { error } = await supabase.from('chat_messages').insert({
           case_id: currentCase.id,
@@ -1717,6 +1784,11 @@ async function closeCase() {
   caseVersion += 1;
   cancelVoiceRecording();
   stopActiveVoicePlayer();
+  const wasDemo = isDemoMode;
+  isDemoMode = false;
+  const demoBanner = $('#demo-mode-banner');
+  if (demoBanner) demoBanner.hidden = true;
+  if (wasDemo) currentUser = null;
   currentCase = undefined;
   currentParticipant = undefined;
   casePassword = undefined;
@@ -1763,9 +1835,55 @@ async function closeCase() {
   await stopping;
 }
 
+function startDemoMode() {
+  clearMessage(loginError);
+  clearMessage(chatError);
+  clearMessage(chatNotice);
+  const demo = createDemoScenario();
+  isDemoMode = true;
+  demoNextMessageId = 100;
+  currentUser = demo.user;
+  currentParticipant = demo.participantName;
+  casePassword = '';
+  joinedParticipants = [...demo.caseData.participants];
+  onlineParticipants.clear();
+  demo.caseData.participants.forEach((name) => onlineParticipants.add(name));
+  messages.clear();
+  agreements.clear();
+  demo.messages.forEach((msg) => messages.set(String(msg.id), msg));
+  const demoBanner = $('#demo-mode-banner');
+  if (demoBanner) demoBanner.hidden = false;
+  loginView.hidden = true;
+  chatView.hidden = false;
+  renderCase(demo.caseData);
+  renderMessages();
+  showNotice('Vyskúšaj napísať ostrú správu, kliknúť na ✨ Zjemniť tón alebo Zavolať mediátora.');
+  messageInput.focus();
+}
+
+function exitDemoMode({ startSignIn = false } = {}) {
+  if (!isDemoMode) return;
+  void closeCase().then(() => {
+    if (startSignIn) $('#google-signin-button')?.click();
+  });
+}
+
+$('#try-demo-button')?.addEventListener('click', () => {
+  startDemoMode();
+});
+
+$('#demo-exit-btn')?.addEventListener('click', () => {
+  exitDemoMode({ startSignIn: false });
+});
+
+$('#demo-exit-signin-btn')?.addEventListener('click', () => {
+  exitDemoMode({ startSignIn: true });
+});
+
 /* Lobby Event Wiring */
 $('#google-signin-button').addEventListener('click', async () => {
   if (lobbyBusy) return;
+  pendingInviteDisplayName = $('#invite-guest-name')?.value.trim().slice(0, 40) || '';
   clearMessage(loginError);
   setLobbyBusy(true);
   try {
@@ -2304,14 +2422,21 @@ async function completeJoinAsRole(name, pin = '') {
   setLobbyBusy(true);
   try {
     const joiningCase = previewCase;
+    const preferredDisplayName =
+      pendingInviteDisplayName ||
+      (/^Účastník \d+$/i.test(name) ? defaultCreatorName(joiningCase.user) : '');
     const rpcPayload = {
       p_case_code: joiningCase.code,
       p_password: joiningCase.password,
       p_participant_name: name,
+      ...(preferredDisplayName ? { p_display_name: preferredDisplayName } : {}),
       ...(pin ? { p_participant_pin: pin } : {}),
     };
     const { error: joinError } = await supabase.rpc('join_conflict_case', rpcPayload);
     if (joinError) throw joinError;
+    pendingInviteDisplayName = '';
+    const guestInput = $('#invite-guest-name');
+    if (guestInput) guestInput.value = '';
     casePassword = joiningCase.password;
     await openCase(joiningCase.data.id, joiningCase.user);
     if (currentCase?.id === joiningCase.data.id) {
@@ -2490,6 +2615,36 @@ async function invokeMediator(body) {
 
 async function mediate(userQuestion = '') {
   if (!currentCase || mediateInFlight || Date.now() < mediateCooldownUntil) return;
+  if (isDemoMode) {
+    const reply = buildDemoMediatorReply({
+      messages: [...messages.values()],
+      mode: modeSelect.value,
+      userQuestion,
+      currentPhase: currentCase.phase,
+    });
+    currentCase = {
+      ...currentCase,
+      phase: reply.nextPhase,
+      pace_status: reply.paceStatus,
+    };
+    const id = ++demoNextMessageId;
+    messages.set(String(id), {
+      id,
+      case_id: currentCase.id,
+      sender_id: null,
+      sender_name: 'AI Mediátor',
+      message: reply.structured_data.summary,
+      is_mediator: true,
+      message_type: 'mediator',
+      structured_data: reply.structured_data,
+      agreement_id: null,
+      created_at: new Date().toISOString(),
+    });
+    renderCase(currentCase);
+    renderMessages(String(id));
+    confettiShower();
+    return;
+  }
   const version = caseVersion;
   mediateInFlight = true;
   updateCooldownUI();
@@ -2537,6 +2692,49 @@ $('#message-form').addEventListener('submit', async (event) => {
     return;
   }
   const version = caseVersion;
+  if (isDemoMode) {
+    const id = ++demoNextMessageId;
+    messages.set(String(id), {
+      id,
+      case_id: currentCase.id,
+      sender_id: currentUser.id,
+      sender_name: currentParticipant || 'Lucia',
+      message: textToSend,
+      is_mediator: false,
+      message_type: 'chat',
+      structured_data: attachment || null,
+      agreement_id: null,
+      created_at: new Date().toISOString(),
+    });
+    messageInput.value = '';
+    messageInput.style.height = '42px';
+    lastRawDraft = '';
+    updateToneCompass();
+    if (attachment) clearPendingAttachment();
+    renderMessages(String(id));
+    if (mentionsMediator) {
+      await mediate(userQuestion);
+      return;
+    }
+    setTimeout(() => {
+      if (!isDemoMode || version !== caseVersion || !currentCase) return;
+      const replyId = ++demoNextMessageId;
+      messages.set(String(replyId), {
+        id: replyId,
+        case_id: currentCase.id,
+        sender_id: 'demo-partner',
+        sender_name: 'Peter',
+        message: buildDemoPartnerReply(textToSend),
+        is_mediator: false,
+        message_type: 'chat',
+        structured_data: null,
+        agreement_id: null,
+        created_at: new Date().toISOString(),
+      });
+      renderMessages(String(replyId));
+    }, 650);
+    return;
+  }
   const button = $('#send-button');
   button.disabled = true;
   try {
@@ -2906,6 +3104,18 @@ function updateToneCompass() {
 async function runInlineDraftTransform(instructionPrefix = '') {
   const originalText = messageInput.value.trim();
   if (!originalText || !currentCase || softenInFlight || Date.now() < coachCooldownUntil) return;
+  if (isDemoMode) {
+    const promptText = instructionPrefix ? `${instructionPrefix}\n\n${originalText}` : originalText;
+    const rewritten = softenDemoDraft(promptText);
+    if (!rewritten) return;
+    lastRawDraft = originalText;
+    messageInput.value = rewritten;
+    autoSizeMessageInput();
+    updateToneCompass();
+    showNotice('Návrh bol zjemnený — pred odoslaním si ho ešte môžeš upraviť.');
+    messageInput.focus();
+    return;
+  }
   softenInFlight = true;
   updateToneCompass();
   clearMessage(chatError);
@@ -3428,6 +3638,12 @@ async function runPrivateCoach(draftTextInput, mode = 'reframe') {
   }
   coachUse.hidden = true;
   coachSuggestion = '';
+  if (isDemoMode) {
+    coachSuggestion = softenDemoDraft(draft);
+    coachResult.textContent = `Pokojnejší návrh (ukážka):\n\n${coachSuggestion}`;
+    coachUse.hidden = !coachSuggestion;
+    return;
+  }
   coachResult.textContent = 'Kouč premýšľa nad vašou správou…';
   try {
     const data = await invokeMediator({
@@ -3624,7 +3840,10 @@ async function writeClipboardText(text) {
 
 function currentShareUrl(password) {
   if (!currentCase) return '';
-  return buildInviteUrl(window.location.origin, window.location.pathname, currentCase.case_code, password);
+  return buildInviteUrl(window.location.origin, window.location.pathname, currentCase.case_code, password, {
+    title: currentCase.title,
+    inviter: currentParticipant,
+  });
 }
 
 function showInviteStatus(message) {
@@ -4761,8 +4980,8 @@ async function applyIncomingInvite(invite) {
     const { data } = await supabase.auth.getSession();
     if (!data?.session?.user) {
       pendingInviteFromLink = invite;
-      setAuthInvitePrompt();
-      $('#google-signin-button').focus();
+      setAuthInvitePrompt(invite);
+      ($('#invite-guest-name') || $('#google-signin-button'))?.focus();
       return;
     }
     await verifyAndPreviewJoin(invite.code, invite.password, { fromLink: true });

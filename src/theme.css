@@ -596,6 +596,19 @@ html[data-theme='dark'] .scene-seat-other.is-pausing .scene-live-bubble {
   color: #a5f3e2;
 }
 
+html[data-theme='dark'] .try-demo-link,
+html[data-theme='dark'] .invite-landing-card {
+  background: #1d2332;
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+}
+
+html[data-theme='dark'] .invite-guest-field input {
+  background: #141822;
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+}
+
 /* ==========================================================================
    3. TIDY SINGLE-ROW CHAT HEADER, READABLE DROPDOWN & WAITING SEAT CURSOR
    ========================================================================== */

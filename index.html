@@ -61,9 +61,20 @@
             <div class="lobby-card">
               <div id="lobby-signed-out" class="signed-out-card">
                 <img class="signed-out-logo" src="./icons/logo-full.png" alt="Mediátor – Most k dohode" />
+                <div id="invite-landing-card" class="invite-landing-card" hidden>
+                  <span class="invite-landing-badge">📩 Pozvánka do rozhovoru</span>
+                  <strong id="invite-landing-title" class="invite-landing-title">Súkromný rozhovor</strong>
+                  <p id="invite-landing-meta" class="invite-landing-meta"></p>
+                  <div class="field invite-guest-field">
+                    <label for="invite-guest-name">Kto vstupuje do rozhovoru? <span class="optional-tag">(nepovinné)</span></label>
+                    <input id="invite-guest-name" type="text" maxlength="40" autocomplete="given-name" placeholder="Tvoje krstné meno (napr. Peter)" />
+                  </div>
+                </div>
                 <h2 id="auth-heading">Začni chat</h2>
                 <p id="auth-prompt-text" class="signed-out-copy">Prihlás sa cez Google a píš.</p>
+                <button id="try-demo-button" class="try-demo-link" type="button">✨ Vyskúšať ukážkový rozhovor bez prihlásenia</button>
                 <button id="google-signin-button" class="button button-primary full-width" type="button">Začať cez Google <span aria-hidden="true">→</span></button>
+                <p id="invite-privacy-note" class="invite-privacy-note" hidden>Overenie cez Google chráni súkromie — rozhovor vidia iba jeho účastníci.</p>
               </div>
 
               <div id="lobby-signed-in" class="signed-in-card wa-home-shell" hidden>
@@ -350,6 +361,13 @@
         <div id="chat-perimeter-stickers" class="chat-perimeter-stickers" aria-hidden="true"></div>
 
         <div class="chat-frame-shell">
+        <div id="demo-mode-banner" class="demo-mode-banner" role="status" hidden>
+          <span class="demo-mode-text">✨ Ukážkový režim nanečisto — nič sa neukladá</span>
+          <div class="demo-mode-actions">
+            <button id="demo-exit-signin-btn" class="demo-banner-btn" type="button">Prihlásiť sa</button>
+            <button id="demo-exit-btn" class="demo-banner-close" type="button" aria-label="Ukončiť ukážku">×</button>
+          </div>
+        </div>
         <header class="case-header">
           <div class="case-identity">
             <button id="header-back-button" class="header-back-btn" type="button" aria-label="Späť na zoznam chatov" title="Späť na chaty">

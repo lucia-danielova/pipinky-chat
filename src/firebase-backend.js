@@ -500,6 +500,11 @@ export function createFirebaseClient() {
         const code = typeof params.p_case_code === 'string' ? params.p_case_code.trim().toUpperCase() : '';
         const password = typeof params.p_password === 'string' ? params.p_password : '';
         const participantName = params.p_participant_name ?? null;
+        const customDisplayName =
+          typeof params.p_display_name === 'string'
+            ? params.p_display_name.trim().slice(0, 60)
+            : '';
+        const memberDisplayName = customDisplayName || participantName;
         const participantPin = typeof params.p_participant_pin === 'string' ? params.p_participant_pin.trim() : '';
         const pwBytes = new TextEncoder().encode(password).length;
 
@@ -590,7 +595,7 @@ export function createFirebaseClient() {
         const nowTs = serverTimestamp();
         if (alreadyMember) {
           batch.update(memberRef, {
-            participantName,
+            participantName: memberDisplayName,
             online: true,
             updatedAt: nowTs,
           });
@@ -598,7 +603,7 @@ export function createFirebaseClient() {
           batch.set(memberRef, {
             uid: user.id,
             caseId: invite.caseId,
-            participantName,
+            participantName: memberDisplayName,
             joinProof,
             online: true,
             joinedAt: nowTs,

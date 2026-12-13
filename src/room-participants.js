@@ -100,3 +100,9 @@ export function computeRoomParticipantStatus({
     canInviteMore: count < limit,
   };
 }
+
+export function shouldAutoCloseShareBar({ prevCount = 1, nextCount = 1 } = {}) {
+  const prev = Math.max(0, Math.floor(Number(prevCount) || 0));
+  const next = Math.max(0, Math.floor(Number(nextCount) || 0));
+  return next >= 2 && next > prev;
+}
