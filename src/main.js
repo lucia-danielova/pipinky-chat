@@ -67,7 +67,9 @@ import './effects-bold.css';
 import './effects-max.css';
 import './chats-home.css';
 import './scene-chat.css';
+import './theme.css';
 import { buildSceneStageModel } from './scene-stage.js';
+import { applyThemeToDocument, loadTheme, saveTheme } from './theme.js';
 import { burstFromElement, confettiShower } from './fx.js';
 
 try {
@@ -1946,14 +1948,78 @@ function resetJoinPreview() {
   joinPinInput.value = '';
 }
 
+let activeTheme = applyThemeToDocument(loadTheme());
+
+function syncThemeUI(theme = activeTheme) {
+  document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.themeMode === theme.mode));
+  });
+  document.querySelectorAll('[data-theme-accent]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.themeAccent === theme.accent));
+  });
+}
+
+function setThemePopoverOpen(open) {
+  const popover = $('#theme-popover');
+  if (!popover) return;
+  const isOpen = Boolean(open);
+  popover.hidden = !isOpen;
+  $('#home-theme-toggle')?.setAttribute('aria-expanded', String(isOpen));
+  $('#chat-theme-toggle')?.setAttribute('aria-expanded', String(isOpen));
+  if (isOpen) {
+    headerMoreToggle.setAttribute('aria-expanded', 'false');
+    syncThemeUI();
+  }
+}
+
+syncThemeUI();
+
+['#home-theme-toggle', '#chat-theme-toggle'].forEach((selector) => {
+  $(selector)?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const popover = $('#theme-popover');
+    setThemePopoverOpen(Boolean(popover?.hidden));
+  });
+});
+
+$('#theme-popover-close')?.addEventListener('click', () => {
+  setThemePopoverOpen(false);
+});
+
+document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTheme = applyThemeToDocument(saveTheme({ mode: btn.dataset.themeMode }));
+    syncThemeUI(activeTheme);
+  });
+});
+
+document.querySelectorAll('[data-theme-accent]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTheme = applyThemeToDocument(saveTheme({ accent: btn.dataset.themeAccent }));
+    syncThemeUI(activeTheme);
+  });
+});
+
 headerMoreToggle.addEventListener('click', () => {
   const expanded = headerMoreToggle.getAttribute('aria-expanded') === 'true';
+  if (!expanded) setThemePopoverOpen(false);
   headerMoreToggle.setAttribute('aria-expanded', String(!expanded));
 });
 document.addEventListener('click', (event) => {
   if (!event.target.closest('.header-more')) headerMoreToggle.setAttribute('aria-expanded', 'false');
+  if (
+    !$('#theme-popover')?.hidden &&
+    !event.target.closest('#theme-popover') &&
+    !event.target.closest('.theme-toggle-btn')
+  ) {
+    setThemePopoverOpen(false);
+  }
 });
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('#theme-popover')?.hidden) {
+    setThemePopoverOpen(false);
+    return;
+  }
   if (event.key === 'Escape' && headerMoreToggle.getAttribute('aria-expanded') === 'true') {
     headerMoreToggle.setAttribute('aria-expanded', 'false');
     headerMoreToggle.focus();
@@ -1994,9 +2060,9 @@ createForm.addEventListener('submit', async (event) => {
         casePassword = password;
         saveRecentCase(currentCase, currentParticipant, password);
         shareBarDismissed = false;
-        shareBarPinnedOpen = true;
+        shareBarPinnedOpen = false;
         syncInlineShareBar();
-        showNotice('Miestnosť je pripravená — skopírujte odkaz vyššie a pošlite ho ďalšiemu členovi.');
+        showNotice('Miestnosť je pripravená — klikni na + Pozvať pre zdieľací odkaz.');
       }
     } catch {
       throw new Error(
@@ -3159,6 +3225,7 @@ coachUse.addEventListener('click', () => {
 
 /* Case Memory Panel */
 memoryButton.addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   const opening = memoryPanel.hidden;
   memoryPanel.hidden = !opening;
   memoryButton.setAttribute('aria-expanded', String(opening));
@@ -3277,7 +3344,7 @@ function syncInlineShareBar() {
     currentCase &&
       casePassword &&
       !shareBarDismissed &&
-      (shareBarPinnedOpen || joinedCount < 2),
+      shareBarPinnedOpen,
   );
   bar.hidden = !shouldShow;
   if (!shouldShow) return;
@@ -3373,7 +3440,19 @@ function handleInviteAction() {
 }
 
 $('#copy-invite-button').addEventListener('click', handleInviteAction);
-$('#header-invite-button').addEventListener('click', handleInviteAction);
+$('#header-invite-button').addEventListener('click', () => {
+  if (shareBarPinnedOpen && !shareBarDismissed && !$('#inline-share-bar')?.hidden) {
+    shareBarPinnedOpen = false;
+    syncInlineShareBar();
+    return;
+  }
+  handleInviteAction();
+});
+$('#scene-seat-other')?.addEventListener('click', () => {
+  if (currentCase && $('#scene-seat-other')?.classList.contains('is-waiting')) {
+    handleInviteAction();
+  }
+});
 
 $('#inline-share-url').addEventListener('click', (event) => {
   event.currentTarget.select();
@@ -3560,6 +3639,7 @@ inviteDialog.addEventListener('close', () => {
 
 /* Enhanced Pause (1 / 3 / 5 min + optional chat announcement) */
 $('#timeout-button').addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   pauseAnnounced = false;
   $('#timeout-notify').disabled = false;
   $('#timeout-notify').textContent = 'Oznámiť prestávku v chate';
@@ -3985,7 +4065,9 @@ function applyProMode(enabled, { announce = false } = {}) {
   if (toggleBtn) {
     toggleBtn.setAttribute('aria-pressed', String(proModeEnabled));
     const label = toggleBtn.querySelector('.pro-toggle-label');
-    if (label) label.textContent = proModeEnabled ? 'Viac ✓' : 'Viac';
+    if (label) {
+      label.textContent = proModeEnabled ? 'Rozšírené funkcie: Zap' : 'Rozšírené funkcie: Vyp';
+    }
   }
   const profileProToggle = $('#profile-pro-toggle');
   if (profileProToggle) profileProToggle.checked = proModeEnabled;

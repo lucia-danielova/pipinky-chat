@@ -81,6 +81,23 @@
                     <button id="open-join-button" class="wa-header-btn" type="button" title="Pripojiť sa cez pozývací odkaz">Odkaz</button>
                     <button id="lobby-analyze-button" class="wa-header-btn" type="button" title="Analyzovať skopírovaný rozhovor">Analýza</button>
                     <button
+                      id="home-theme-toggle"
+                      class="wa-header-btn theme-toggle-btn"
+                      type="button"
+                      aria-label="Zmeniť tému a farbu"
+                      title="Téma a farba"
+                      aria-expanded="false"
+                      aria-controls="theme-popover"
+                    >
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>
+                        <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
+                        <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>
+                        <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
+                        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/>
+                      </svg>
+                    </button>
+                    <button
                       id="profile-button"
                       class="wa-profile-btn wa-av-0"
                       type="button"
@@ -359,13 +376,22 @@
 
           <div class="header-actions">
             <button id="header-invite-button" class="button button-invite" type="button">+ Pozvať</button>
-            <button id="memory-button" class="button button-subtle pro-only" type="button" aria-expanded="false" aria-controls="memory-panel">Pamäť</button>
-            <button id="timeout-button" class="button button-subtle pro-only" type="button">Pauza</button>
-            <button id="pro-mode-toggle" class="button button-pro" type="button" aria-pressed="false" title="Prepnúť pokročilé funkcie PRO (AI Mediátor, Pamäť, Dohody, Kouč)">
-              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 2l1.6 4.4L16 8l-4.4 1.6L10 14l-1.6-4.4L4 8l4.4-1.6L10 2Z"/>
+            <button
+              id="chat-theme-toggle"
+              class="button button-subtle theme-toggle-btn"
+              type="button"
+              aria-label="Zmeniť tému a farbu"
+              title="Téma a farba"
+              aria-expanded="false"
+              aria-controls="theme-popover"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>
+                <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
+                <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>
+                <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/>
               </svg>
-              <span class="pro-toggle-label">Viac</span>
             </button>
             <div class="header-more">
               <button id="header-more-toggle" class="button button-subtle header-more-toggle" type="button" aria-label="Ďalšie možnosti chatu" aria-expanded="false" aria-controls="header-more-content">⋯</button>
@@ -374,6 +400,11 @@
                   <span class="pace-caption">Tempo</span>
                   <strong id="tension-label">Pokojné tempo</strong>
                 </div>
+                <button id="pro-mode-toggle" class="button button-subtle menu-pro-toggle" type="button" aria-pressed="false" title="Prepnúť pokročilé funkcie PRO (AI Mediátor, Pamäť, Dohody, Kouč)">
+                  <span class="pro-toggle-label">Rozšírené funkcie: Vyp</span>
+                </button>
+                <button id="memory-button" class="button button-subtle pro-only" type="button" aria-expanded="false" aria-controls="memory-panel">Pamäť prípadu</button>
+                <button id="timeout-button" class="button button-subtle pro-only" type="button">Pauza</button>
                 <button id="toggle-perimeter-stickers" class="button button-subtle" type="button" aria-pressed="true">Nálepky okolo: Zap</button>
                 <button id="menu-analyze-button" class="button button-subtle pro-only" type="button">Analyzovať skopírovaný chat</button>
                 <button id="export-button" class="button button-subtle pro-only" type="button" aria-label="Exportovať zápis" title="Exportovať zápis">Zápisnica</button>
@@ -705,6 +736,32 @@
         </div>
       </section>
     </main>
+
+    <section id="theme-popover" class="theme-popover" role="dialog" aria-labelledby="theme-popover-title" hidden>
+      <div class="theme-popover-head">
+        <strong id="theme-popover-title">Vzhľad aplikácie</strong>
+        <button id="theme-popover-close" class="icon-button theme-popover-close" type="button" aria-label="Zavrieť výber témy">×</button>
+      </div>
+      <div class="theme-popover-section">
+        <span class="theme-popover-label">Pozadie</span>
+        <div class="theme-mode-group" role="group" aria-label="Farebná téma pozadia">
+          <button class="theme-mode-btn" type="button" data-theme-mode="white" aria-pressed="true">☀️ Biela</button>
+          <button class="theme-mode-btn" type="button" data-theme-mode="paper" aria-pressed="false">📜 Papier</button>
+          <button class="theme-mode-btn" type="button" data-theme-mode="dark" aria-pressed="false">🌙 Tmavá</button>
+        </div>
+      </div>
+      <div class="theme-popover-section">
+        <span class="theme-popover-label">Hlavná farba</span>
+        <div class="theme-accent-group" role="group" aria-label="Výber hlavnej farby">
+          <button class="theme-accent-btn" type="button" data-theme-accent="rose" aria-label="Ružová" title="Ružová" aria-pressed="true"></button>
+          <button class="theme-accent-btn" type="button" data-theme-accent="teal" aria-label="Most (modrozelená)" title="Most (modrozelená)" aria-pressed="false"></button>
+          <button class="theme-accent-btn" type="button" data-theme-accent="indigo" aria-label="Indigo" title="Indigo" aria-pressed="false"></button>
+          <button class="theme-accent-btn" type="button" data-theme-accent="emerald" aria-label="Smaragdová" title="Smaragdová" aria-pressed="false"></button>
+          <button class="theme-accent-btn" type="button" data-theme-accent="amber" aria-label="Jantárová" title="Jantárová" aria-pressed="false"></button>
+          <button class="theme-accent-btn" type="button" data-theme-accent="slate" aria-label="Grafitová" title="Grafitová" aria-pressed="false"></button>
+        </div>
+      </div>
+    </section>
 
     <div id="timeout-overlay" class="timeout-overlay" hidden>
       <section class="timeout-dialog" role="dialog" aria-modal="true" aria-labelledby="timeout-title" aria-describedby="timeout-description">
