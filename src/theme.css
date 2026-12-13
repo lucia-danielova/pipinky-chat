@@ -560,6 +560,11 @@ html[data-theme='dark'] .mediator-nudge-bar {
   color: #fde68a;
 }
 
+html[data-theme='dark'] .mediator-actions .mediator-tools {
+  background: transparent;
+  border: 0;
+}
+
 html[data-theme='dark'] .mediator-actions #mediator-mode-select {
   background: #232a3b;
   border-color: var(--border-strong);
