@@ -742,9 +742,25 @@ export function createFirebaseClient() {
         let nextStatus = 'pending';
         let caseResolved = false;
 
+        let joinedNames = [];
+        try {
+          const membersSnap = await getDocs(query(collection(db, 'cases', caseId, 'members'), limit(20)));
+          joinedNames = [
+            ...new Set(
+              membersSnap.docs
+                .map((d) => String(d.data()?.participantName || '').trim())
+                .filter(Boolean),
+            ),
+          ];
+        } catch {
+          // Best-effort member listing; fall back cleanly if unavailable.
+        }
+        const requiredParticipants =
+          joinedNames.length >= 2 ? joinedNames : (caseData.participants || []).slice(0, 2);
+
         if (accept) {
           if (!acceptedBy.includes(participantName)) acceptedBy.push(participantName);
-          if ((caseData.participants || []).every((p) => acceptedBy.includes(p))) {
+          if (requiredParticipants.length > 0 && requiredParticipants.every((p) => acceptedBy.includes(p))) {
             nextStatus = 'accepted';
             caseResolved = true;
           }
@@ -1111,6 +1127,7 @@ export function createFirebaseClient() {
     const presenceHandlers = [];
     const unsubscribers = [];
     let currentPeers = {};
+    let currentMembers = [];
     let active = true;
 
     function dispatch(table, eventType, newRow, oldRow = null) {
@@ -1145,6 +1162,9 @@ export function createFirebaseClient() {
       },
       presenceState() {
         return currentPeers;
+      },
+      membersState() {
+        return [...currentMembers];
       },
       subscribe(statusCallback) {
         if (!caseId || !auth.currentUser) {
@@ -1225,13 +1245,22 @@ export function createFirebaseClient() {
             (snapshot) => {
               if (!active) return;
               const peers = {};
+              const membersList = [];
               snapshot.docs.forEach((d) => {
                 const data = d.data();
+                if (data.participantName) {
+                  membersList.push({
+                    uid: d.id,
+                    participant_name: data.participantName,
+                    online: Boolean(data.online),
+                  });
+                }
                 if (data.online) {
                   peers[d.id] = [{ participant_name: data.participantName }];
                 }
               });
               currentPeers = peers;
+              currentMembers = membersList;
               presenceHandlers.forEach((cb) => cb());
             },
             (error) => {
@@ -1352,7 +1381,25 @@ export function createFirebaseClient() {
         return { data: null, error: buildFunctionError('Prípad nie je dostupný.', 404) };
       }
 
-      const caseRecord = mapCaseDoc(caseSnap.data());
+      const baseCaseRecord = mapCaseDoc(caseSnap.data());
+      let joinedNames = [];
+      try {
+        const membersSnap = await getDocs(query(collection(db, 'cases', body.caseId, 'members'), limit(20)));
+        joinedNames = [
+          ...new Set(
+            membersSnap.docs
+              .map((d) => String(d.data()?.participantName || '').trim())
+              .filter(Boolean),
+          ),
+        ];
+      } catch {
+        // Fallback cleanly to current sender name if member listing fails.
+      }
+      const fallbackName = memberSnap.data()?.participantName;
+      const caseRecord = {
+        ...baseCaseRecord,
+        participants: joinedNames.length ? joinedNames : fallbackName ? [fallbackName] : [],
+      };
       const now = Date.now();
       if (body.action === 'mediate') {
         const elapsed = now - Number(caseRecord.last_mediator_at || 0);

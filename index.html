@@ -147,41 +147,6 @@
                     </div>
 
                     <button id="create-button" class="button button-primary full-width" type="submit">Nový chat <span aria-hidden="true">→</span></button>
-
-                    <div class="lobby-secondary-links">
-                      <button id="toggle-advanced-button" class="text-link" type="button" aria-expanded="false" aria-controls="create-advanced-panel">Viac účastníkov / heslo</button>
-                    </div>
-
-                    <div id="create-advanced-panel" class="advanced-panel" hidden>
-                      <fieldset class="participants-fieldset">
-                        <div class="fieldset-header">
-                          <legend>Mená v chate</legend>
-                          <button id="add-participant-button" class="text-link" type="button">+ Pridať osobu</button>
-                        </div>
-                        <div id="participants-inputs" class="participants-inputs"></div>
-                      </fieldset>
-
-                      <details class="pin-disclosure">
-                        <summary>Voliteľné nastavenia prístupu</summary>
-                        <div class="advanced-body">
-                          <div class="field">
-                            <div class="label-row">
-                              <label for="create-password">Spoločné heslo</label>
-                              <button id="regenerate-password" class="text-link" type="button">Iné</button>
-                            </div>
-                            <div class="input-with-action">
-                              <input id="create-password" type="text" autocomplete="new-password" placeholder="Generuje sa automaticky" />
-                              <button id="toggle-create-password" class="input-action" type="button" aria-label="Skryť alebo zobraziť heslo">Skryť</button>
-                            </div>
-                          </div>
-
-                          <div class="field">
-                            <label for="create-pin">Osobný PIN (4–12 znakov)</label>
-                            <input id="create-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Voliteľné" />
-                          </div>
-                        </div>
-                      </details>
-                    </div>
                   </form>
                 </div>
 
@@ -378,7 +343,16 @@
             <div class="case-details">
               <h1 id="case-title-display"></h1>
               <div class="case-meta-line">
-                <span id="room-participant-count" class="room-subtitle">2 účastníci</span>
+                <span id="room-participant-count" class="room-subtitle">1 účastník</span>
+                <span id="room-invited-badge" class="room-invited-badge" hidden title="Pozvánka odoslaná — čaká sa na pripojenie" aria-label="Pozvaný ďalší účastník">
+                  <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
+                    <path d="M4 16a5 5 0 0 1 10 0"/>
+                    <path d="M16 7v4M14 9h4"/>
+                  </svg>
+                  <span class="room-invited-dot" aria-hidden="true"></span>
+                  <span id="room-invited-label" class="room-invited-label">Pozvaný</span>
+                </span>
                 <span class="meta-sep pro-only" aria-hidden="true">·</span>
                 <button id="copy-invite-button" class="invite-button pro-only" type="button" title="Zobraziť zdieľací odkaz na pozvánku">
                   <span id="case-code-badge" class="case-code"></span>

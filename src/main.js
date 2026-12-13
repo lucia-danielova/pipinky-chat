@@ -10,6 +10,13 @@ import {
 } from './push.js';
 import { loadProfile, resolveProfileDisplay, saveProfile } from './profile.js';
 import {
+  buildInitialParticipantSlots,
+  clearInviteTarget,
+  computeRoomParticipantStatus,
+  loadInviteTarget,
+  markInviteSent,
+} from './room-participants.js';
+import {
   formatChatTime,
   getAvatarInitials,
   getAvatarVariant,
@@ -103,10 +110,6 @@ function updateAuthBar(user) {
     signedOutCard.hidden = true;
     signedInCard.hidden = false;
     renderProfileUI({ syncInputs: true });
-    const firstInput = participantsInputs?.querySelector('input');
-    if (firstInput && (!firstInput.value.trim() || firstInput.value.trim() === 'Ja')) {
-      firstInput.value = defaultCreatorName(user);
-    }
     if (!pendingInviteFromLink && !currentCase) {
       switchTab('chats');
       renderRecentCases();
@@ -147,7 +150,6 @@ const rolePicker = $('#join-role-picker');
 const roleButtons = $('#join-role-buttons');
 const joinPinForm = $('#join-pin-form');
 const joinPinInput = $('#join-pin-input');
-const participantsInputs = $('#participants-inputs');
 const messagesElement = $('#chat-messages');
 const messageInput = $('#message-input');
 const coachDrawer = $('#coach-drawer');
@@ -189,7 +191,7 @@ let selectedPauseMinutes = 1;
 let pauseAnnounced = false;
 let caseVersion = 0;
 let lobbyBusy = false;
-let participantCount = 2;
+let joinedParticipants = [];
 let mediateCooldownUntil = 0;
 let coachCooldownUntil = 0;
 let mediateInFlight = false;
@@ -497,50 +499,11 @@ function switchTab(tab = 'chats') {
   clearMessage(loginError);
 }
 
-function renderParticipantInputs(existingValues = null) {
-  const values =
-    existingValues ?? [...participantsInputs.querySelectorAll('input')].map((input) => input.value);
-  participantsInputs.replaceChildren();
-  for (let index = 0; index < participantCount; index += 1) {
-    const field = document.createElement('div');
-    field.className = 'participant-field';
-    const head = document.createElement('div');
-    head.className = 'participant-field-head';
-    const label = document.createElement('label');
-    label.htmlFor = `participant-${index + 1}`;
-    label.textContent = index === 0 ? 'Vaše meno' : index === 1 ? 'Druhá strana' : `Účastník ${index + 1}`;
-    head.append(label);
-    if (index >= 2) {
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.className = 'participant-remove';
-      removeBtn.setAttribute('aria-label', `Odstrániť účastníka ${index + 1}`);
-      removeBtn.textContent = '×';
-      removeBtn.addEventListener('click', () => {
-        const current = [...participantsInputs.querySelectorAll('input')].map((el) => el.value);
-        current.splice(index, 1);
-        participantCount = Math.max(2, participantCount - 1);
-        renderParticipantInputs(current);
-      });
-      head.append(removeBtn);
-    }
-    const input = document.createElement('input');
-    input.id = label.htmlFor;
-    input.autocomplete = 'off';
-    input.maxLength = 60;
-    input.placeholder = index === 0 ? defaultCreatorName() : index === 1 ? 'Druhá strana' : `Účastník ${index + 1}`;
-    input.value = values[index] ?? (index === 0 ? defaultCreatorName() : index === 1 ? 'Druhá strana' : '');
-    field.append(head, input);
-    participantsInputs.append(field);
-  }
-  $('#add-participant-button').hidden = participantCount >= 8;
-}
-
 function setLobbyBusy(busy) {
   lobbyBusy = busy;
   document
     .querySelectorAll(
-      '#google-signin-button, #google-signout-button, #profile-button, #back-from-profile-button, #profile-save-button, #profile-photo-button, #profile-photo-remove, #toggle-advanced-button, #open-join-button, #back-to-create-button, #back-from-create-button, #open-create-fab, #empty-create-button, #empty-join-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-pin-form input, #join-pin-form button, .recent-item',
+      '#google-signin-button, #google-signout-button, #profile-button, #back-from-profile-button, #profile-save-button, #profile-photo-button, #profile-photo-remove, #open-join-button, #back-to-create-button, #back-from-create-button, #open-create-fab, #empty-create-button, #empty-join-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-pin-form input, #join-pin-form button, .recent-item',
     )
     .forEach((element) => {
       element.disabled = busy;
@@ -584,12 +547,24 @@ function setPhase(phase) {
   });
 }
 
+function getActiveParticipants() {
+  if (joinedParticipants.length > 0) return [...joinedParticipants];
+  if (currentParticipant) return [currentParticipant];
+  return (currentCase?.participants || []).slice(0, 1);
+}
+
+function recordInviteSent() {
+  if (!currentCase?.id) return;
+  markInviteSent(currentCase.id, getActiveParticipants().length);
+  updateRoomSubtitle();
+}
+
 function renderPresence() {
   if (!currentCase) return;
   const bar = $('#presence-bar');
   if (bar) {
     bar.replaceChildren();
-    for (const name of currentCase.participants || []) {
+    for (const name of getActiveParticipants()) {
       const isOnline = name === currentParticipant || onlineParticipants.has(name);
       const item = document.createElement('span');
       item.className = `presence-item${isOnline ? ' is-online' : ''}`;
@@ -619,7 +594,27 @@ function syncPresenceFromChannel() {
       }
     }
   }
+
+  const prevKey = joinedParticipants.join('\0');
+  const memberSet = new Set();
+  if (typeof channel?.membersState === 'function') {
+    for (const entry of channel.membersState() || []) {
+      const name = String(entry?.participant_name || '').trim();
+      if (name) memberSet.add(name);
+    }
+  }
+  if (currentParticipant) memberSet.add(currentParticipant);
+  const nextJoined = [...memberSet];
+  const changed = prevKey !== nextJoined.join('\0');
+  joinedParticipants = nextJoined;
+
+  updateRoomSubtitle();
   renderPresence();
+  if (changed && currentCase) {
+    renderMessages();
+    renderMemoryPanel();
+    renderCoachAgreements();
+  }
 }
 
 function renderMemoryPanel() {
@@ -803,7 +798,7 @@ function addAgreementControls(article, agreementId) {
 
   const signatures = document.createElement('p');
   signatures.className = 'agreement-signatures';
-  const participants = currentCase?.participants || [];
+  const participants = getActiveParticipants();
   participants.forEach((name, idx) => {
     if (idx > 0) signatures.append(' · ');
     const accepted = agreement.accepted_by.includes(name);
@@ -819,7 +814,7 @@ function addAgreementControls(article, agreementId) {
   const controls = document.createElement('div');
   controls.className = 'agreement-actions';
   const acceptedCount = Array.isArray(agreement.accepted_by) ? agreement.accepted_by.length : 0;
-  const totalCount = Math.max(acceptedCount, (currentCase?.participants || []).length || 2);
+  const totalCount = Math.max(acceptedCount, participants.length, 2);
   for (const [label, accept] of [
     [`✓ Súhlasím (${acceptedCount}/${totalCount})`, true],
     ['Odmietnuť', false],
@@ -1116,6 +1111,7 @@ async function openCase(caseId, user) {
   agreements.clear();
   onlineParticipants.clear();
   onlineParticipants.add(currentParticipant);
+  joinedParticipants = currentParticipant ? [currentParticipant] : [];
   renderCase(caseResponse.data);
   void initPushForCase(caseId);
 
@@ -1303,6 +1299,7 @@ async function closeCase() {
   currentCase = undefined;
   currentParticipant = undefined;
   casePassword = undefined;
+  joinedParticipants = [];
   shareBarDismissed = false;
   shareBarPinnedOpen = false;
   manualChatMood = null;
@@ -1576,8 +1573,6 @@ $('#profile-form')?.addEventListener('submit', (event) => {
   const displayName = $('#profile-display-name')?.value || '';
   const statusText = $('#profile-status')?.value || '';
   saveProfile({ displayName, statusText }, currentUser?.id);
-  const firstInput = participantsInputs?.querySelector('input');
-  if (firstInput) firstInput.value = defaultCreatorName(currentUser);
   renderProfileUI({ syncInputs: true });
   const statusEl = $('#profile-saved-status');
   if (statusEl) statusEl.textContent = 'Profil uložený ✓';
@@ -1613,14 +1608,6 @@ $('#profile-clear-history')?.addEventListener('click', () => {
   renderProfileUI();
   const statusEl = $('#profile-saved-status');
   if (statusEl) statusEl.textContent = 'História vymazaná';
-});
-
-$('#toggle-advanced-button').addEventListener('click', () => {
-  const panel = $('#create-advanced-panel');
-  const opening = panel.hidden;
-  panel.hidden = !opening;
-  $('#toggle-advanced-button').setAttribute('aria-expanded', String(opening));
-  $('#toggle-advanced-button').textContent = opening ? 'Skryť možnosti' : 'Pridať viac ľudí / upraviť mená';
 });
 
 $('#open-create-fab')?.addEventListener('click', () => {
@@ -1660,21 +1647,6 @@ $('#chat-search-input')?.addEventListener('input', () => {
   renderRecentCases();
 });
 
-$('#add-participant-button').addEventListener('click', () => {
-  if (participantCount >= 8) return;
-  participantCount += 1;
-  renderParticipantInputs();
-  const inputs = participantsInputs.querySelectorAll('input');
-  inputs[inputs.length - 1]?.focus();
-});
-
-$('#regenerate-password').addEventListener('click', () => {
-  const input = $('#create-password');
-  input.value = generateRoomPassword();
-  input.type = 'text';
-  $('#toggle-create-password').textContent = 'Skryť';
-});
-
 function bindPasswordToggle(buttonSelector, inputSelector) {
   $(buttonSelector).addEventListener('click', () => {
     const input = $(inputSelector);
@@ -1683,7 +1655,6 @@ function bindPasswordToggle(buttonSelector, inputSelector) {
     $(buttonSelector).textContent = showing ? 'Zobraziť' : 'Skryť';
   });
 }
-bindPasswordToggle('#toggle-create-password', '#create-password');
 bindPasswordToggle('#toggle-join-password', '#join-password');
 
 $('#clear-recent-button')?.addEventListener('click', () => {
@@ -1733,8 +1704,6 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-$('#create-password').value = generateRoomPassword();
-renderParticipantInputs();
 renderRecentCases();
 
 createForm.addEventListener('submit', async (event) => {
@@ -1744,35 +1713,17 @@ createForm.addEventListener('submit', async (event) => {
   setLobbyBusy(true);
   try {
     let user = await ensureUser();
-    const rawInputs = [...participantsInputs.querySelectorAll('input')].map((input) => input.value.trim());
-    const fallbackFirst = defaultCreatorName(user);
-    const names = rawInputs.map((name, index) => {
-      if (name) return name;
-      if (index === 0) return fallbackFirst;
-      if (index === 1) return fallbackFirst === 'Druhá strana' ? 'Účastník 2' : 'Druhá strana';
-      return `Účastník ${index + 1}`;
-    });
+    const creatorName = defaultCreatorName(user);
+    const names = buildInitialParticipantSlots(creatorName);
     const rawTitle = $('#create-title').value.trim();
     const title = rawTitle.length >= 2 ? rawTitle : 'Súkromný rozhovor';
-    const password = $('#create-password').value.trim() || generateRoomPassword();
-    const creatorPin = $('#create-pin').value.trim();
-
-    if (new Set(names).size !== names.length) {
-      throw new Error('Mená účastníkov musia byť odlišné.');
-    }
-    if (new TextEncoder().encode(password).length > 72) {
-      throw new Error('Heslo môže mať najviac 72 bajtov.');
-    }
-    if (creatorPin && (creatorPin.length < 4 || creatorPin.length > 12)) {
-      throw new Error('Osobný PIN musí mať 4 až 12 znakov.');
-    }
+    const password = generateRoomPassword();
 
     const rpcPayload = {
       p_title: title,
       p_password: password,
       p_participants: names,
       p_creator_name: names[0],
-      ...(creatorPin ? { p_creator_pin: creatorPin } : {}),
     };
     let { data, error } = await supabase.rpc('create_conflict_case', rpcPayload);
     if (error && isNetworkFetchError(error) && switchToLocalFallback()) {
@@ -1797,12 +1748,6 @@ createForm.addEventListener('submit', async (event) => {
       );
     }
     createForm.reset();
-    $('#create-advanced-panel').hidden = true;
-    $('#toggle-advanced-button').setAttribute('aria-expanded', 'false');
-    $('#toggle-advanced-button').textContent = 'Pridať viac ľudí / upraviť mená';
-    participantCount = 2;
-    $('#create-password').value = generateRoomPassword();
-    renderParticipantInputs([defaultCreatorName(user), 'Druhá strana']);
   } catch (error) {
     showError(loginError, error);
   } finally {
@@ -2452,14 +2397,19 @@ function renderShareLinkView(password) {
 function syncInlineShareBar() {
   const bar = $('#inline-share-bar');
   if (!bar) return;
+  const joinedCount = getActiveParticipants().length;
   const shouldShow = Boolean(
     currentCase &&
       casePassword &&
       !shareBarDismissed &&
-      (shareBarPinnedOpen || onlineParticipants.size < 2),
+      (shareBarPinnedOpen || joinedCount < 2),
   );
   bar.hidden = !shouldShow;
   if (!shouldShow) return;
+  const headingEl = bar.querySelector('.inline-share-copy strong');
+  if (headingEl) {
+    headingEl.textContent = joinedCount <= 1 ? 'Pozvi druhú stranu' : 'Pozvi ďalšieho účastníka';
+  }
   const shareUrl = currentShareUrl(casePassword);
   const urlInput = $('#inline-share-url');
   if (urlInput) urlInput.value = shareUrl;
@@ -2513,6 +2463,7 @@ async function copyShareLinkQuick({ flashButton, defaultLabel = 'Skopírovať od
       }, 2500);
     }
   }
+  recordInviteSent();
   showNotice('Pozývací odkaz je skopírovaný — pošlite ho ďalšiemu členovi.');
 }
 
@@ -2566,12 +2517,21 @@ $('#inline-native-share').addEventListener('click', async () => {
       text: `Pridaj sa do rozhovoru „${currentCase.title}“ cez tento odkaz:`,
       url,
     });
+    recordInviteSent();
     showNotice('Pozvánka bola odoslaná.');
   } catch (error) {
     if (error?.name !== 'AbortError') {
       void copyShareLinkQuick({ flashButton: $('#inline-copy-link') });
     }
   }
+});
+
+$('#inline-whatsapp-share')?.addEventListener('click', () => {
+  recordInviteSent();
+});
+
+$('#invite-whatsapp-share')?.addEventListener('click', () => {
+  recordInviteSent();
 });
 
 $('#inline-share-dismiss').addEventListener('click', () => {
@@ -2639,6 +2599,7 @@ $('#invite-copy-link').addEventListener('click', async () => {
   const url = currentShareUrl(casePassword);
   const copied = await writeClipboardText(url);
   if (copied) {
+    recordInviteSent();
     showInviteStatus('Zdieľací odkaz bol skopírovaný do schránky.');
     showNotice('Zdieľací odkaz na pozvánku bol skopírovaný.');
   } else {
@@ -2653,6 +2614,7 @@ $('#invite-copy-details').addEventListener('click', async () => {
   const inviteText = `Pozvánka do mediačného prípadu „${currentCase.title}“\nZdieľací odkaz: ${url}\nKód prípadu: ${currentCase.case_code}\nHeslo: ${casePassword}`;
   const copied = await writeClipboardText(inviteText);
   if (copied) {
+    recordInviteSent();
     showInviteStatus('Text pozvánky s odkazom, kódom a heslom bol skopírovaný.');
     showNotice('Pozvánka s kódom a heslom bola skopírovaná.');
   } else {
@@ -2669,6 +2631,7 @@ $('#invite-native-share').addEventListener('click', async () => {
       text: `Pridaj sa do mediačného rozhovoru „${currentCase.title}“ cez tento odkaz:`,
       url,
     });
+    recordInviteSent();
     showInviteStatus('Odkaz bol odoslaný na zdieľanie.');
   } catch (error) {
     if (error?.name !== 'AbortError') {
@@ -2842,7 +2805,7 @@ function createMinutes(caseData, allMessages, confirmedAgreements) {
     '',
     `**Kód prípadu:** ${markdownInline(caseData.case_code)}`,
     `**Dátum exportu:** ${markdownInline(new Date().toLocaleString('sk-SK'))}`,
-    `**Účastníci:** ${caseData.participants.map(markdownInline).join(', ')}`,
+    `**Účastníci:** ${(getActiveParticipants().length ? getActiveParticipants() : caseData.participants).map(markdownInline).join(', ')}`,
     '',
     '## Pamäť prípadu',
   ];
@@ -2958,7 +2921,7 @@ function printMinutesAsPdf(caseData, allMessages, confirmedAgreements) {
     el('h1', `Zápisnica: ${caseData.title}`),
     el(
       'p',
-      `Kód prípadu: ${caseData.case_code} · Dátum exportu: ${new Date().toLocaleString('sk-SK')} · Účastníci: ${caseData.participants.join(', ')}`,
+      `Kód prípadu: ${caseData.case_code} · Dátum exportu: ${new Date().toLocaleString('sk-SK')} · Účastníci: ${(getActiveParticipants().length ? getActiveParticipants() : caseData.participants).join(', ')}`,
       'meta',
     ),
   );
@@ -3117,9 +3080,24 @@ $('#logout-button').addEventListener('click', () => {
 function updateRoomSubtitle() {
   const countEl = $('#room-participant-count');
   if (!countEl || !currentCase) return;
-  const count = Array.isArray(currentCase.participants) ? currentCase.participants.length : 2;
-  const word = count === 1 ? 'účastník' : count >= 2 && count <= 4 ? 'účastníci' : 'účastníkov';
-  countEl.textContent = `${count} ${word}`;
+  const joinedCount = getActiveParticipants().length;
+  let inviteTarget = loadInviteTarget(currentCase.id);
+  if (inviteTarget && joinedCount >= inviteTarget) {
+    clearInviteTarget(currentCase.id);
+    inviteTarget = null;
+  }
+  const status = computeRoomParticipantStatus({ joinedCount, inviteTarget });
+  countEl.textContent = status.countLabel;
+  const badge = $('#room-invited-badge');
+  if (badge) {
+    badge.hidden = !status.hasPendingInvite;
+    badge.title = status.invitedTitle;
+    badge.setAttribute('aria-label', status.invitedTitle);
+  }
+  const headerInviteBtn = $('#header-invite-button');
+  if (headerInviteBtn) {
+    headerInviteBtn.hidden = !status.canInviteMore;
+  }
 }
 
 function applyProMode(enabled, { announce = false } = {}) {

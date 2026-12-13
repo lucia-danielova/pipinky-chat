@@ -723,7 +723,16 @@ export function createLocalSupabaseClient() {
           if (!agreement.accepted_by.includes(member.participant_name)) {
             agreement.accepted_by.push(member.participant_name);
           }
-          if (caseRecord && caseRecord.participants.every((p) => agreement.accepted_by.includes(p))) {
+          const joinedNames = [
+            ...new Set(
+              db.case_members
+                .filter((m) => m.case_id === agreement.case_id)
+                .map((m) => m.participant_name),
+            ),
+          ];
+          const requiredParticipants =
+            joinedNames.length >= 2 ? joinedNames : (caseRecord?.participants || []).slice(0, 2);
+          if (caseRecord && requiredParticipants.length > 0 && requiredParticipants.every((p) => agreement.accepted_by.includes(p))) {
             agreement.status = 'accepted';
             caseRecord.phase = 'resolved';
             caseUpdated = true;
@@ -888,6 +897,7 @@ export function createLocalSupabaseClient() {
   }
 
   function channel(channelName) {
+    const caseId = channelName.startsWith('case:') ? channelName.slice(5) : '';
     const dbHandlers = [];
     const presenceHandlers = [];
     const peers = new Map();
@@ -916,6 +926,16 @@ export function createLocalSupabaseClient() {
           result[key] = [structuredClone(value)];
         }
         return result;
+      },
+      membersState() {
+        if (!caseId) return [];
+        return loadDb()
+          .case_members.filter((m) => m.case_id === caseId)
+          .map((m) => ({
+            uid: m.user_id,
+            participant_name: m.participant_name,
+            online: true,
+          }));
       },
       subscribe(statusCallback) {
         activeChannels.add(ch);
