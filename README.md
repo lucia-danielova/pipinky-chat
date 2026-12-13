@@ -1,102 +1,50 @@
 # Mediačný priestor
 
-Mobilný skupinový chat pre Android vytvorený pomocou Vite, Capacitor a Supabase.
+Mobilná a webová aplikácia pre pokojnú komunikáciu a riešenie konfliktov vytvorená pomocou **Vite**, **Capacitor (Android)**, **Firebase (Authentication + Cloud Firestore + FCM)** a **Node.js / Express + Google Gemini API**.
 
-## Konfigurácia Supabase
+## Architektúra
 
-1. Skopíruj `.env.example` do `.env.local` a nastav `VITE_SUPABASE_ANON_KEY` na projektový publishable key. Publishable key je určený pre klienta; nikdy do klienta nevkladaj `service_role` kľúč ani databázové heslo.
-2. Nainštaluj Supabase CLI a prihlás sa:
+- **Frontend (`src/`, `index.html`)**: SPA v čistom JavaScripte + CSS s podporou PWA a Android Capacitor (`com.pipinky.chat`). Webová verzia beží na GitHub Pages (`https://lucia-danielova.github.io/pipinky-chat/`).
+- **Databáza a autentifikácia (`Firebase`)**:
+  - Prihlasovanie cez Google (`@capacitor-firebase/authentication` na Androide, Firebase Auth Popup na webe).
+  - Real-time synchronizácia miestností, správ, dohôd a členov v **Cloud Firestore** s offline lokálnou cache (`persistentLocalCache`).
+  - Prístupové pravidlá v `firestore.rules` vyžadujú overený Google účet a členstvo v miestnosti (`cases/{caseId}/members/{uid}`).
+- **AI a Push server (`server.ts` na Renderi)**:
+  - `POST /api/mediate`: kryptograficky overuje Firebase ID Token (`verifyFirebaseIdToken`), overuje členstvo v miestnosti (ak je konfigurovaný service account), drží in-flight zámok proti dvojkliku, komprimuje históriu správ na posledných 10 správ + štruktúrovanú pamäť, izoluje používateľský vstup v XML tagoch proti prompt injection, uplatňuje deterministický SK/CZ krízový istič (`Stop Mediating` pri násilí/sebapoškodení) a komunikuje s Gemini API.
+  - `POST /api/report-ai`: ukladá hlásenia nevhodných odpovedí AI do kolekcie `ai_reports` (požiadavka Google Play AIGC Policy).
+  - `POST /api/push/register` & `POST /api/push/notify`: registrácia a odosielanie push notifikácií cez Firebase Cloud Messaging.
 
-   ```powershell
-   npx supabase login
-   npx supabase link --project-ref ldjkfobspnmripeipboc
-   ```
+## Ochrana súkromia a krízové zásady
 
-3. V Supabase Authentication povoľ anonymné prihlásenie (`enable_anonymous_sign_ins`).
-4. Vytvor tabuľky, politiky RLS a realtime publikáciu:
+- Aplikácia používa platený Gemini API účet (Pay-as-you-go s mesačným stropom), pri ktorom sa dáta používateľov nepoužívajú na trénovanie modelov.
+- Pri zachytení signálov fyzického násilia, vyhrážok alebo sebapoškodzovania systém okamžite zastaví mediáciu a zobrazí tiesňové kontakty:
+  - Tiesňová linka v EÚ: **112**
+  - Slovensko – Národná linka pre ženy zažívajúce násilie: **0800 212 212**
+  - Linka dôvery IPčko: **0800 500 333**
 
-   ```powershell
-   npx supabase db push --remote
-   ```
-
-5. Profily používateľov sa vytvoria automaticky pri registrácii.
-6. V **Edge Functions > Secrets** nastav `GEMINI_API_KEY`.
-7. Nasaď AI mediátora:
-
-   ```powershell
-   npx supabase functions deploy mediate
-   ```
-
-**Pozor:** Migrácia mediačných prípadov presunie existujúce správy do tabuľky
-`chat_messages_legacy_archive`, ktorá nie je prístupná bežným používateľom.
-Pred nasadením klienta použite všetky migrácie a nasaďte aktuálnu funkciu
-`mediate`. Účastníci sa pripájajú pomocou kódu, hesla a zvoleného mena.
-Tlačidlo pozvánky kopíruje odkaz, kód aj heslo; celú pozvánku posielajte iba
-dôveryhodnej osobe bezpečným kanálom. Heslo sa neukladá do `sessionStorage`:
-po obnovení stránky ho treba pred kopírovaním pozvánky znovu overiť.
-
-Používatelia získavajú anonymnú reláciu a miesto obnovia pomocou kódu,
-spoločného hesla a výberu mena. Predchádzajúca relácia daného mena tým stratí
-členstvo. **Každý, kto pozná kód a heslo, môže prevziať ľubovoľné meno a
-potvrdzovať dohody v jeho mene**; systém neoveruje individuálnu identitu.
-Používajte TLS, zdieľajte pozvánku iba s dôveryhodnými osobami a pred širším
-použitím nastavte ochranu proti zneužitiu, napríklad CAPTCHA a obmedzenie
-pokusov o pripojenie k prípadu.
-
-Tlačidlo **Odísť** zavrie aktuálny prípad, ale ponechá anonymnú reláciu a
-členstvo, aby sa používateľ mohol neskôr vrátiť na svoje miesto. Time-out je
-lokálny. Exportovaná Markdown zápisnica obsahuje pamäť prípadu, potvrdené dohody
-a verejnú históriu, nie súkromné konzultácie. Údaje aktívneho prípadu zostávajú
-v `sessionStorage` aktuálnej karty prehliadača; po obnovení sa členstvo znovu
-overí voči databáze.
-
-### Mediačný engine
-
-Funkcia `mediate` vyžaduje prihláseného člena prípadu a JSON s `caseId`,
-`action` (`mediate` alebo `private_coach`) a `mode` (`auto`, `facilitate`, `reframe`,
-`needs`, `agreement` alebo `reality_check`). Voliteľná otázka sa posiela ako
-`userQuestion`; iba pri súkromnej konzultácii možno pridať `draftMessage`.
-Súkromný výsledok sa vracia iba volajúcemu, verejný sa uloží do prípadu.
-Texty prípadu a prípadný súkromný koncept sa pri spracovaní odosielajú Gemini.
-Verejný výsledok aktualizuje tempo rozhovoru a pamäť prípadu; historický
-`temperature_score` sa zachováva, ale neaktualizuje ani nezobrazuje.
-Bezpečnostné upozornenie je iba odhad modelu, nie spoľahlivá detekcia
-nebezpečenstva ani náhrada odbornej alebo krízovej pomoci.
-Krízová karta uvádza tiesňové číslo [112 v EÚ](https://digital-strategy.ec.europa.eu/en/policies/112)
-a slovenskú [Národnú linku pre ženy zažívajúce násilie](https://zastavmenasilie.gov.sk/linka-pre-zeny/);
-mimo EÚ je potrebné použiť miestne tiesňové číslo.
-Verejné požiadavky sú obmedzené na jednu za 20 sekúnd na prípad a súkromné
-na jednu za 5 sekúnd na používateľa; limit sa započíta aj pri chybe modelu.
-
-## Spustenie webovej verzie
+## Lokálne spustenie
 
 ```powershell
 npm install
 npm run dev
 ```
 
-Zostavenie vyžaduje nastavené `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY`;
-bez nich (alebo s ukážkovou hodnotou kľúča) skončí chybou. Po nastavení
-`.env.local` môžeš nasadiť webovú verziu na Firebase Hosting:
+Lokálne testovanie backendu vyžaduje premenné prostredia v `.env.local`:
+- `GEMINI_API_KEY` — kľúč pre Gemini API
+- `FIREBASE_SERVICE_ACCOUNT_JSON` — JSON kľúč servisného účtu Firebase (pre FCM push notifikácie, serverovú verifikáciu členstva a `ai_reports`)
+
+## Kontrola kvality a testy
 
 ```powershell
-npm install -g firebase-tools
-firebase login
-npm run deploy:web
+npm run check
 ```
 
-Existujúca stránka GitHub Pages používa zostavené súbory na vetve `gh-pages`. Zmeny vo vetve `main` ju automaticky neaktualizujú; po zmene treba web znovu zostaviť a nasadiť.
+Spustí `eslint src server-lib tests`, jednotkové testy `node --test "tests/*.test.js"` (vrátane bezpečnostnej sady *Dirty Dozen* pre AI mediátora) a produkčný build `vite build`.
 
-## Vytvorenie Android aplikácie
-
-Vyžaduje Node.js 20+, Android Studio, Android SDK a JDK 21. Android projekt je už súčasťou repozitára.
+## Android zostavenie (Capacitor)
 
 ```powershell
-npm install
 npm run android:sync
-npm run android:open
 ```
 
-V Android Studio spusti aplikáciu na zariadení/emulátore alebo vytvor APK/AAB cez **Build > Generate Signed Bundle / APK**. Po zmenách vo webovom kóde spusti `npm run android:sync`.
-
-GitHub Actions tiež zostaví inštalačné debug APK a uloží ho ako artefakt `pipinky-chat-android-debug`. Zostavenie vyžaduje repozitárový secret `PIPINKY_SUPABASE_PUBLISHABLE_KEY` s verejným Supabase publishable key. Debug APK je určené na testovanie; pre distribúciu a spoľahlivé aktualizácie treba vytvoriť release zostavenie podpísané vlastným bezpečne uloženým kľúčom.
+Podpísané `app-release.apk` a `app-release.aab` sa zostavujú automaticky v GitHub Actions workflowe **Build Android APK & Release AAB**.

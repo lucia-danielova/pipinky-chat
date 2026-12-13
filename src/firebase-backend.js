@@ -14,9 +14,12 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   serverTimestamp,
   updateDoc,
@@ -30,7 +33,20 @@ import { formatPauseAnnouncement, sanitizeReactionStructuredData } from './confl
 import { sanitizeVoiceStructuredData } from './voice.js';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createResilientDb() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      },
+      firebaseConfig.firestoreDatabaseId,
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+export const db = createResilientDb();
 export const auth = getAuth(app);
 
 const googleProvider = new GoogleAuthProvider();
@@ -244,6 +260,7 @@ async function requestGeminiMediator({
       Authorization: `Bearer ${idToken}`,
     },
     body: JSON.stringify({
+      caseId: caseRecord?.id || '',
       action,
       mode,
       title: caseRecord?.title || 'Skopírovaný rozhovor',
@@ -1492,10 +1509,19 @@ export function createFirebaseClient() {
         }
       }
 
+      const phaseOrder = { intake: 0, exploration: 1, needs: 2, compromise: 3, resolved: 4 };
       let nextPhase = caseRecord.phase;
-      if (nextPhase !== 'resolved') {
+      const stopMediation = result.stop_mediation === true || result.safety_alert === true;
+      if (nextPhase !== 'resolved' && !stopMediation) {
         if (result.agreement_proposal) nextPhase = 'compromise';
-        else if (Object.keys(mergedNeeds).length > 0 || body.mode === 'needs' || caseMessages.length >= 2) {
+        else if (
+          typeof result.suggested_phase === 'string' &&
+          Object.prototype.hasOwnProperty.call(phaseOrder, result.suggested_phase) &&
+          phaseOrder[result.suggested_phase] > (phaseOrder[nextPhase] ?? 0) &&
+          result.suggested_phase !== 'resolved'
+        ) {
+          nextPhase = result.suggested_phase;
+        } else if (Object.keys(mergedNeeds).length > 0 || body.mode === 'needs' || caseMessages.length >= 2) {
           nextPhase = 'needs';
         }
       }
@@ -1510,7 +1536,7 @@ export function createFirebaseClient() {
       const batch = writeBatch(db);
       let agreementId = null;
 
-      if (result.agreement_proposal) {
+      if (result.agreement_proposal && !stopMediation) {
         agreementId = createUuid();
         agreementCaseMap.set(agreementId, body.caseId);
         batch.set(doc(db, 'cases', body.caseId, 'agreements', agreementId), {
@@ -1541,10 +1567,11 @@ export function createFirebaseClient() {
         createdAt: nowTs,
       });
 
-      const paceScore = result.pace_status === 'slow_down' ? 78 : result.pace_status === 'active' ? 48 : 20;
+      const paceStatusValue = stopMediation ? 'slow_down' : result.pace_status;
+      const paceScore = paceStatusValue === 'slow_down' ? 78 : paceStatusValue === 'active' ? 48 : 20;
       batch.update(doc(db, 'cases', body.caseId), {
         phase: nextPhase,
-        paceStatus: result.pace_status,
+        paceStatus: paceStatusValue,
         temperatureScore: paceScore,
         caseMemory: nextMemory,
         lastMediatorAt: now,
@@ -1561,5 +1588,34 @@ export function createFirebaseClient() {
     },
   };
 
-  return { auth: clientAuth, rpc, from, channel, removeChannel, functions };
+  async function reportAiMessage({ caseId = '', messageId, reason, details = '' }) {
+    await requireVerifiedUser();
+    const fbUser = auth.currentUser;
+    const idToken = fbUser ? await fbUser.getIdToken() : '';
+    if (!idToken) {
+      throw new Error('Najprv sa prihláste cez Google účet.');
+    }
+    const apiBase = (import.meta.env?.VITE_MEDIATOR_API_URL || '').replace(/\/+$/, '');
+    const endpoint = apiBase ? `${apiBase}/api/report-ai` : '/api/report-ai';
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        caseId: String(caseId || ''),
+        messageId: String(messageId || ''),
+        reason: String(reason || 'other'),
+        details: String(details || ''),
+      }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.ok) {
+      throw new Error(payload?.error || 'Nepodarilo sa uložiť nahlásenie.');
+    }
+    return payload;
+  }
+
+  return { auth: clientAuth, rpc, from, channel, removeChannel, functions, reportAiMessage };
 }

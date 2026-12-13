@@ -444,6 +444,10 @@
           </div>
         </header>
 
+        <div id="offline-status-banner" class="offline-status-banner" role="status" hidden>
+          <span>📡 Ste offline — rozpísaný text je bezpečne uložený v zariadení.</span>
+        </div>
+
         <nav class="phase-stepper pro-only" aria-label="Fázy riešenia sporu">
           <ol>
             <li data-phase-step="0" aria-current="step"><span>1</span><strong>Pohľady</strong></li>
@@ -657,7 +661,20 @@
               <div class="coach-quick-actions">
                 <button id="coach-quick-reframe" class="coach-chip-btn" type="button">Preformuluj moju správu</button>
                 <button id="coach-quick-calm" class="coach-chip-btn" type="button">Navrhni upokojenie</button>
+                <button id="coach-quick-invite" class="coach-chip-btn" type="button">💌 Jemná pozvánka</button>
                 <button id="coach-quick-agreements" class="coach-chip-btn" type="button">Pozrieť dohodu</button>
+              </div>
+
+              <div id="coach-invite-card" class="coach-invite-card" hidden>
+                <div class="coach-invite-head">
+                  <strong>Pozvánka bez nátlaku</strong>
+                  <span class="coach-invite-hint">Osobné pozvanie do neutrálneho priestoru</span>
+                </div>
+                <textarea id="coach-invite-text" class="coach-invite-text" rows="4" aria-label="Text osobnej pozvánky"></textarea>
+                <div class="coach-invite-actions">
+                  <a id="coach-invite-whatsapp" class="button button-whatsapp button-sm" href="#" target="_blank" rel="noopener noreferrer">Poslať cez WhatsApp</a>
+                  <button id="coach-invite-copy" class="button button-primary button-sm" type="button">Skopírovať pozvánku</button>
+                </div>
               </div>
 
               <form id="coach-direct-form" class="coach-direct-form">
@@ -732,6 +749,23 @@
               <button id="compass-soften-btn" class="compass-action-btn" type="button" hidden>✨ Zjemniť tón</button>
               <button id="compass-split-btn" class="compass-action-btn" type="button" hidden>Rozdeliť na 3 body</button>
               <button id="compass-undo-btn" class="compass-action-btn" type="button" hidden>↶ Späť</button>
+            </div>
+          </div>
+
+          <div id="crisis-inline-banner" class="crisis-inline-banner" role="alert" hidden>
+            <div class="crisis-inline-copy">
+              <strong>Bezpečie je na prvom mieste · Mediácia je pozastavená</strong>
+              <span>Ak hrozí násilie alebo sebapoškodenie, nehľadajte kompromis sami: <a href="tel:112">112</a> · <a href="tel:0800212212">0800 212 212</a> · <a href="tel:0800500333">IPčko 0800 500 333</a></span>
+            </div>
+            <button id="crisis-inline-dismiss" class="icon-button button-sm" type="button" aria-label="Skryť tiesňové upozornenie">×</button>
+          </div>
+
+          <div id="send-cooldown-bar" class="send-cooldown-bar" role="status" hidden>
+            <span id="send-cooldown-text" class="send-cooldown-text">Odosielam o 4 s — krátky nádych</span>
+            <div class="send-cooldown-actions">
+              <button id="send-cooldown-cancel" class="button button-quiet button-sm" type="button">Zrušiť</button>
+              <button id="send-cooldown-soften" class="button button-lavender button-sm" type="button">✨ Zjemniť</button>
+              <button id="send-cooldown-now" class="button button-primary button-sm" type="button">Odoslať hneď</button>
             </div>
           </div>
 

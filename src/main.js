@@ -85,11 +85,17 @@ import {
   QUICK_REACTIONS,
   SCENARIO_TEMPLATES,
   analyzeMessageTone,
+  buildWarmInviteMessage,
+  clearLocalDraft,
   computeBridgeProgress,
   computeTemperatureSignal,
   detectActivePause,
+  detectClientCrisisSignal,
   formatPauseMinutesSk,
+  loadLocalDraft,
   parseReactionMessage,
+  saveLocalDraft,
+  shouldApplySlowDownFriction,
 } from './conflict-tools.js';
 import { applyThemeToDocument, loadTheme, saveTheme } from './theme.js';
 import { burstFromElement, confettiShower } from './fx.js';
@@ -294,6 +300,9 @@ let selectedScenarioId = 'custom';
 let lastRawDraft = '';
 let softenInFlight = false;
 let lastDismissedNudgeMsgId = '';
+let lastTempLevel = 'green';
+let sendCooldownTimer;
+let bypassCooldownOnce = false;
 let stickerSending = false;
 let copyLabelResetTimer;
 let inlineCopyResetTimer;
@@ -786,6 +795,7 @@ function renderSceneStage() {
     paceStatus: currentCase.pace_status,
     messages: allMessages,
   });
+  lastTempLevel = tempSignal.level;
 
   const otherSeat = $('#scene-seat-other');
   const otherAvatar = $('#scene-other-avatar');
@@ -1307,7 +1317,7 @@ function appendMessageReactionsBar(article, message, targetReactions = [], { isO
   article.append(bar);
 }
 
-function appendNeutralityButton(article) {
+function appendNeutralityButton(article, message) {
   const wrap = document.createElement('div');
   wrap.className = 'mediator-neutrality-bar';
   const btn = document.createElement('button');
@@ -1320,7 +1330,55 @@ function appendNeutralityButton(article) {
       `Účastník ${speaker} má pocit, že predchádzajúca odpoveď mediátora bola jednostranná. Prehodnoť prosím svoju reakciu úplne nestranne, uznaj pocity a potreby (${speaker}) a vytvor vyvážený priestor pre obe strany.`,
     );
   });
-  wrap.append(btn);
+
+  const reportBtn = document.createElement('button');
+  reportBtn.type = 'button';
+  reportBtn.className = 'mediator-report-btn';
+  reportBtn.textContent = '🚩 Nahlásiť';
+
+  const reportOptions = document.createElement('div');
+  reportOptions.className = 'mediator-report-bar';
+  reportOptions.hidden = true;
+  const reasons = [
+    { id: 'biased', label: 'Jednostranná' },
+    { id: 'harmful', label: 'Nevhodná' },
+    { id: 'unsafe', label: 'Bezpečnosť' },
+    { id: 'other', label: 'Iné' },
+  ];
+  reasons.forEach(({ id, label }) => {
+    const optBtn = document.createElement('button');
+    optBtn.type = 'button';
+    optBtn.className = 'mediator-report-option';
+    optBtn.textContent = label;
+    optBtn.addEventListener('click', async () => {
+      optBtn.disabled = true;
+      try {
+        if (!isDemoMode) {
+          await supabase.reportAiMessage({
+            caseId: currentCase?.id || '',
+            messageId: String(message?.id || ''),
+            reason: id,
+          });
+        }
+        reportOptions.replaceChildren();
+        const done = document.createElement('span');
+        done.className = 'mediator-report-done';
+        done.textContent = '✓ Nahlásené — ďakujeme za spätnú väzbu';
+        reportOptions.append(done);
+        reportBtn.hidden = true;
+      } catch (err) {
+        optBtn.disabled = false;
+        showError(chatError, err);
+      }
+    });
+    reportOptions.append(optBtn);
+  });
+
+  reportBtn.addEventListener('click', () => {
+    reportOptions.hidden = !reportOptions.hidden;
+  });
+
+  wrap.append(btn, reportBtn, reportOptions);
   article.append(wrap);
 }
 
@@ -1505,7 +1563,7 @@ function renderMessage(message, targetReactions = []) {
     article.append(card);
   }
   appendMessageReactionsBar(article, message, targetReactions, { isOwn, isMediatorCard });
-  if (isAiMediator) appendNeutralityButton(article);
+  if (isAiMediator) appendNeutralityButton(article, message);
   row.append(createMessageAvatar(message.sender_name, isAiMediator), article);
   return row;
 }
@@ -1617,13 +1675,25 @@ async function openCase(caseId, user) {
   clearMessage(loginError);
   clearMessage(chatError);
   clearMessage(chatNotice);
+  const restoredDraft = loadLocalDraft(window.localStorage, caseId);
+  if (restoredDraft) {
+    messageInput.value = restoredDraft;
+    autoSizeMessageInput();
+    updateToneCompass();
+  }
+  syncOfflineBanner();
   renderMessages();
 
   const receiveMessage = ({ eventType, new: message }) => {
     if (version !== caseVersion) return;
     const id = String(message.id);
     const isNew = eventType === 'INSERT' && !messages.has(id);
-    if (isNew) manualChatMood = null;
+    if (isNew) {
+      manualChatMood = null;
+      if (!message.is_mediator && detectClientCrisisSignal(message.message).triggered) {
+        showInlineCrisisBanner();
+      }
+    }
     if (isNew && shouldNotify(message, currentUser?.id)) {
       if (loadProfile(currentUser?.id).soundEnabled !== false) {
         playPing();
@@ -1828,6 +1898,9 @@ async function closeCase() {
   messageInput.value = '';
   lastRawDraft = '';
   lastDismissedNudgeMsgId = '';
+  clearSendCooldown();
+  const crisisBanner = $('#crisis-inline-banner');
+  if (crisisBanner) crisisBanner.hidden = true;
   const nudgeBar = $('#mediator-nudge-bar');
   if (nudgeBar) nudgeBar.hidden = true;
   updateToneCompass();
@@ -2674,6 +2747,73 @@ $('#mediate-button').addEventListener('click', () => {
   void mediate();
 });
 
+function showInlineCrisisBanner() {
+  const banner = $('#crisis-inline-banner');
+  if (banner) banner.hidden = false;
+}
+
+function syncOfflineBanner() {
+  const banner = $('#offline-status-banner');
+  if (!banner) return;
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  banner.hidden = !isOffline;
+}
+
+function clearSendCooldown() {
+  clearInterval(sendCooldownTimer);
+  sendCooldownTimer = undefined;
+  const bar = $('#send-cooldown-bar');
+  if (bar) bar.hidden = true;
+}
+
+function startSendCooldown(onProceed) {
+  clearSendCooldown();
+  const bar = $('#send-cooldown-bar');
+  const label = $('#send-cooldown-text');
+  if (!bar || !label) {
+    onProceed();
+    return;
+  }
+  let remaining = 4;
+  label.textContent = `Odosielam o ${remaining} s — krátky nádych`;
+  bar.hidden = false;
+  sendCooldownTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      clearSendCooldown();
+      onProceed();
+      return;
+    }
+    label.textContent = `Odosielam o ${remaining} s — krátky nádych`;
+  }, 1000);
+}
+
+$('#crisis-inline-dismiss')?.addEventListener('click', () => {
+  const banner = $('#crisis-inline-banner');
+  if (banner) banner.hidden = true;
+});
+
+$('#send-cooldown-cancel')?.addEventListener('click', () => {
+  clearSendCooldown();
+  messageInput.focus();
+});
+
+$('#send-cooldown-soften')?.addEventListener('click', () => {
+  clearSendCooldown();
+  void runInlineDraftTransform();
+});
+
+$('#send-cooldown-now')?.addEventListener('click', () => {
+  clearSendCooldown();
+  bypassCooldownOnce = true;
+  $('#message-form').requestSubmit();
+});
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', syncOfflineBanner);
+  window.addEventListener('offline', syncOfflineBanner);
+}
+
 $('#message-form').addEventListener('submit', async (event) => {
   burstFromElement($('#send-button'));
   if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
@@ -2688,6 +2828,27 @@ $('#message-form').addEventListener('submit', async (event) => {
   if ((!message && !attachment) || !currentCase || !currentUser) return;
   const textToSend =
     message || encodeAttachmentLabel({ kind: attachment.kind, fileName: attachment.file_name });
+  if (detectClientCrisisSignal(textToSend).triggered) {
+    showInlineCrisisBanner();
+  }
+  const tone = analyzeMessageTone(message);
+  if (
+    !bypassCooldownOnce &&
+    message &&
+    shouldApplySlowDownFriction({
+      paceStatus: currentCase.pace_status,
+      temperatureLevel: lastTempLevel,
+      toneLevel: tone?.level || 'calm',
+    })
+  ) {
+    startSendCooldown(() => {
+      bypassCooldownOnce = true;
+      $('#message-form').requestSubmit();
+    });
+    return;
+  }
+  bypassCooldownOnce = false;
+  clearSendCooldown();
   const mentionsMediator = message ? /@(mediator|mediátor|ai)\b/i.test(message) : false;
   const userQuestion = mentionsMediator
     ? message.replace(/@(mediator|mediátor|ai)\b/gi, '').trim() || message
@@ -2756,6 +2917,7 @@ $('#message-form').addEventListener('submit', async (event) => {
       messageInput.value = '';
       messageInput.style.height = '42px';
       lastRawDraft = '';
+      clearLocalDraft(window.localStorage, currentCase.id);
       updateToneCompass();
     }
     if (attachment) clearPendingAttachment();
@@ -3186,6 +3348,9 @@ $('#mediator-nudge-dismiss')?.addEventListener('click', () => {
 messageInput.addEventListener('input', () => {
   autoSizeMessageInput();
   updateToneCompass();
+  if (!isDemoMode && currentCase?.id) {
+    saveLocalDraft(window.localStorage, currentCase.id, messageInput.value);
+  }
 });
 
 function setVoicePlayIcon(buttonEl, playing) {
@@ -3747,6 +3912,51 @@ $('#coach-quick-calm')?.addEventListener('click', () => {
     $('#coach-draft-text')?.textContent?.trim() ||
     'Cítim veľké napätie a nechcem vybuchnúť. Ako môžem pokojne spomaliť tento rozhovor?';
   void runPrivateCoach(draft, 'facilitate');
+});
+
+$('#coach-quick-invite')?.addEventListener('click', () => {
+  const inviteCard = $('#coach-invite-card');
+  const inviteTextEl = $('#coach-invite-text');
+  const whatsappLink = $('#coach-invite-whatsapp');
+  if (!inviteCard || !inviteTextEl || !currentCase) return;
+  const rawSummary = messageInput.value.trim() || $('#coach-direct-input')?.value.trim() || '';
+  const warmText = buildWarmInviteMessage({
+    title: currentCase.title,
+    inviterName: currentParticipant || '',
+    situationSummary: rawSummary,
+    shareUrl: isDemoMode ? '' : currentShareUrl(),
+  });
+  inviteTextEl.value = warmText;
+  if (whatsappLink) {
+    whatsappLink.href = `https://wa.me/?text=${encodeURIComponent(warmText)}`;
+  }
+  inviteCard.hidden = false;
+  inviteTextEl.focus();
+});
+
+$('#coach-invite-text')?.addEventListener('input', () => {
+  const whatsappLink = $('#coach-invite-whatsapp');
+  const text = $('#coach-invite-text')?.value || '';
+  if (whatsappLink) {
+    whatsappLink.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }
+});
+
+$('#coach-invite-copy')?.addEventListener('click', async () => {
+  const text = $('#coach-invite-text')?.value?.trim() || '';
+  if (!text) return;
+  const copied = await writeClipboardText(text);
+  if (copied) {
+    const btn = $('#coach-invite-copy');
+    if (btn) {
+      btn.textContent = 'Skopírované ✓';
+      setTimeout(() => {
+        if (btn) btn.textContent = 'Skopírovať pozvánku';
+      }, 2000);
+    }
+  } else {
+    showNotice('Skopírujte text pozvánky manuálne.');
+  }
 });
 
 $('#coach-quick-agreements')?.addEventListener('click', () => setCoachTab('agreements'));

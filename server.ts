@@ -6,6 +6,24 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createRateLimiter } from './server-lib/rate-limit.js';
 import { loadKnowledgeBase, selectRelevantKnowledge } from './server-lib/knowledge.js';
+import {
+  buildFcmPayload,
+  deletePushToken,
+  isCaseMemberServer,
+  listOtherPushTokens,
+  parseServiceAccount,
+  saveAiReport,
+  savePushToken,
+  sendFcmNotification,
+} from './server-lib/fcm.js';
+import {
+  buildHardenedSystemInstruction,
+  buildMediatorPrompt,
+  buildStopMediationOutput,
+  compressRecentMessages,
+  createInFlightLock,
+  detectCrisisSignal,
+} from './server-lib/mediator-guard.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,6 +52,9 @@ const ALLOWED_ORIGINS = new Set([
 const MEDIATOR_MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
 
 const rateLimiter = createRateLimiter();
+const inFlightLock = createInFlightLock(60_000);
+const CASE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const ALLOWED_REPORT_REASONS = new Set(['biased', 'harmful', 'unsafe', 'inaccurate', 'other']);
 const knowledgeDir = path.resolve(__dirname, 'knowledge');
 const knowledgeChunks = loadKnowledgeBase(knowledgeDir);
 console.log(`[knowledge] Loaded ${knowledgeChunks.length} sections from ${knowledgeDir}`);
@@ -50,6 +71,7 @@ interface IncomingCaseMemory {
 }
 
 interface MediatePayload {
+  caseId?: unknown;
   action?: unknown;
   mode?: unknown;
   title?: unknown;
@@ -65,10 +87,13 @@ interface StructuredMediatorOutput {
   summary: string;
   pace_status: 'calm' | 'active' | 'slow_down';
   safety_alert: boolean;
+  stop_mediation: boolean;
   detected_patterns: string[];
   participant_perspectives: Array<{ name: string; underlying_need: string }>;
   suggested_reframe: string;
   agreement_proposal: string | null;
+  balance_check: 'balanced' | 'leaned_first' | 'leaned_second';
+  suggested_phase: '' | 'exploration' | 'needs' | 'compromise' | 'resolved';
   updated_memory: {
     facts: string[];
     open_questions: string[];
@@ -110,34 +135,6 @@ async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
   }
 }
 
-function buildSystemInstruction(action: string, mode: string): string {
-  const roleContext =
-    action === 'private_coach'
-      ? 'Si empatický súkromný mediačný kouč (NVC — nenásilná komunikácia) v slovenčine. Používateľ ti posiela svoj nevydaný koncept správy. Pomôž mu jemne a vecne preložiť koncept do pokojného Ja-výroku bez obviňovania (pozorovanie, pocit, potreba, konkrétna prosba).'
-      : action === 'analyze_transcript'
-        ? 'Si empatický, nestranný a vysoko skúsený AI mediátor (NVC — nenásilná komunikácia) v slovenčine. Používateľ ti vložil skopírovaný text cudzej alebo vlastnej konverzácie (napr. z WhatsAppu, Messengera alebo SMS) a potrebuje v nej získať nadhľad a praktickú pomoc. Jasne a nestranne zhrň jadro nedorozumenia v summary, pomenuj komunikačné vzorce v detected_patterns, odokry nenaplnené potreby všetkých strán v participant_perspectives, napíš konkrétnu pokojnú a hneď použiteľnú odpoveď v suggested_reframe a ak je to vhodné, navrhni 2–3 praktické kroky na upokojenie alebo dohodu v agreement_proposal.'
-        : 'Si neutrálny, pokojný a vysoko empatický certifikovaný mediátor (NVC — nenásilná komunikácia) v slovenčine. Nikdy nestojíš na jednej strane, nehodnotíš a neobviňuješ. Pomáhaš účastníkom pomenovať fakty, emócie, hlbšie potreby a nájsť realistickú obojstranne prijateľnú dohodu.';
-
-  const modeInstructions: Record<string, string> = {
-    auto: 'Zvoľ najužitočnejší krok podľa aktuálneho priebehu rozhovoru: pri vysokom napätí spomaľ a ponúkni Ja-výrok, pri rozdiele pohľadov odokry potreby, pri dostatku podkladov ponúkni stručný návrh dohody.',
-    facilitate: 'Zhrň doterajší priebeh neutrálne a polož jednu jasnú otázku, ktorá pomôže obom stranám posunúť sa vpred.',
-    reframe: 'Zameraj sa na preklad napätej formulácie do pokojného Ja-výroku v poli suggested_reframe.',
-    needs: 'Zameraj sa na pomenovanie nenaplnených ľudských potrieb každého účastníka v poli participant_perspectives.',
-    reality_check: 'Over uskutočniteľnosť doterajších návrhov v každodennom živote (termíny, konkrétne kroky, overenie).',
-    agreement: 'Navrhni konkrétne, férové a uskutočniteľné body dohody (každý bod na nový riadok) v poli agreement_proposal.',
-  };
-
-  return [
-    roleContext,
-    modeInstructions[mode] || modeInstructions.auto,
-    'Všetky výstupy píš prirodzenou, zdvorilou slovenčinou (vykanie).',
-    'Udržuj summary stručné a prehľadné (2 až 4 vety).',
-    'Ak sú priložené odborné metodické podklady, prirodzene aplikuj ich psychologické a mediačné postupy v praxi bez akademického žargónu a bez menovania interných súborov.',
-    'Ak sa v rozhovore objaví násilie, vyhrážanie, nátlak alebo ohrozenie bezpečia, nastav safety_alert na true, pace_status na "slow_down" a v summary odporuč prerušenie rozhovoru a tiesňovú pomoc.',
-    'V poli agreement_proposal vráť prázdny reťazec "", ak teraz dohodu nenavrhuješ.',
-  ].join(' ');
-}
-
 const mediatorResponseSchema = {
   type: Type.OBJECT,
   properties: {
@@ -153,6 +150,10 @@ const mediatorResponseSchema = {
     safety_alert: {
       type: Type.BOOLEAN,
       description: 'True iba pri signáloch násilia, vyhrážok alebo bezprostredného ohrozenia.',
+    },
+    stop_mediation: {
+      type: Type.BOOLEAN,
+      description: 'True iba ak je potrebné mediáciu okamžite ukončiť pre ohrozenie bezpečia alebo násilie.',
     },
     detected_patterns: {
       type: Type.ARRAY,
@@ -177,7 +178,17 @@ const mediatorResponseSchema = {
     },
     agreement_proposal: {
       type: Type.STRING,
-      description: 'Návrh bodov dohody oddelených novým riadkom, alebo prázdny reťazec ak dohoda ešte nie je navrhnutá.',
+      description: 'Návrh mikro-dohody v 3 riadkoch (Akcia, Kedy, Plán B), alebo prázdny reťazec.',
+    },
+    balance_check: {
+      type: Type.STRING,
+      enum: ['balanced', 'leaned_first', 'leaned_second'],
+      description: 'Kontrola vyváženosti priestoru pre obe strany.',
+    },
+    suggested_phase: {
+      type: Type.STRING,
+      enum: ['', 'exploration', 'needs', 'compromise', 'resolved'],
+      description: 'Odporúčaná fáza rozhovoru alebo prázdny reťazec.',
     },
     updated_memory: {
       type: Type.OBJECT,
@@ -200,10 +211,13 @@ const mediatorResponseSchema = {
     'summary',
     'pace_status',
     'safety_alert',
+    'stop_mediation',
     'detected_patterns',
     'participant_perspectives',
     'suggested_reframe',
     'agreement_proposal',
+    'balance_check',
+    'suggested_phase',
     'updated_memory',
   ],
 };
@@ -219,7 +233,16 @@ function sanitizeMediatorOutput(raw: unknown, fallbackFacts: string[], fallbackQ
       ? obj.summary.trim().slice(0, 2000)
       : 'Ďakujem za príspevky. Skúsme si pokojne pomenovať, čo je pre každú stranu najdôležitejšie.';
 
-  const safety_alert = obj.safety_alert === true;
+  const stop_mediation = obj.stop_mediation === true;
+  const safety_alert = obj.safety_alert === true || stop_mediation;
+  const balanceRaw = obj.balance_check;
+  const balance_check: 'balanced' | 'leaned_first' | 'leaned_second' =
+    balanceRaw === 'leaned_first' || balanceRaw === 'leaned_second' ? balanceRaw : 'balanced';
+  const phaseRaw = obj.suggested_phase;
+  const suggested_phase: '' | 'exploration' | 'needs' | 'compromise' | 'resolved' =
+    phaseRaw === 'exploration' || phaseRaw === 'needs' || phaseRaw === 'compromise' || phaseRaw === 'resolved'
+      ? phaseRaw
+      : '';
   const detected_patterns = Array.isArray(obj.detected_patterns)
     ? obj.detected_patterns
         .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
@@ -273,10 +296,13 @@ function sanitizeMediatorOutput(raw: unknown, fallbackFacts: string[], fallbackQ
     summary,
     pace_status: safety_alert ? 'slow_down' : pace_status,
     safety_alert,
+    stop_mediation,
     detected_patterns: safety_alert ? [] : detected_patterns,
     participant_perspectives: safety_alert ? [] : participant_perspectives,
     suggested_reframe: safety_alert ? '' : suggested_reframe,
     agreement_proposal: safety_alert ? null : agreement_proposal,
+    balance_check,
+    suggested_phase: safety_alert ? '' : suggested_phase,
     updated_memory: { facts, open_questions },
   };
 }
@@ -385,6 +411,7 @@ async function startServer() {
     }
 
     const body = (req.body || {}) as MediatePayload;
+    const caseId = typeof body.caseId === 'string' ? body.caseId.trim() : '';
     const action = typeof body.action === 'string' ? body.action : '';
     const mode = typeof body.mode === 'string' ? body.mode : '';
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : 'Súkromný rozhovor';
@@ -396,19 +423,68 @@ async function startServer() {
       res.status(400).json({ error: 'Neplatné parametre požiadavky mediátora.' });
       return;
     }
+    if (caseId && !CASE_ID_RE.test(caseId)) {
+      res.status(400).json({ error: 'Neplatný identifikátor miestnosti.' });
+      return;
+    }
     if (action === 'analyze_transcript' && transcriptText.length < 10) {
       res.status(400).json({ error: 'Vložte aspoň krátky úryvok rozhovoru (min. 10 znakov).' });
       return;
     }
 
+    if (caseId && action !== 'analyze_transcript') {
+      const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      if (sa) {
+        try {
+          const member = await isCaseMemberServer(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+          if (!member) {
+            res.status(403).json({ error: 'Prístup zamietnutý.' });
+            return;
+          }
+        } catch (err) {
+          console.error('[mediate] Membership check error:', err instanceof Error ? err.message : err);
+        }
+      }
+    }
+
     const limit = rateLimiter.check(uid, action);
-
-
     if (!limit.allowed) {
-
       res.status(429).json({
         error: 'Mediátora môžete požiadať znova o chvíľu.',
         retry_after: limit.retryAfter,
+      });
+      return;
+    }
+
+    const participants = Array.isArray(body.participants)
+      ? body.participants
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim().slice(0, 60))
+          .slice(0, 8)
+      : [];
+
+    const messages = compressRecentMessages(body.messages, 10);
+
+    const memory = (body.caseMemory && typeof body.caseMemory === 'object' ? body.caseMemory : {}) as IncomingCaseMemory;
+    const existingFacts = Array.isArray(memory.facts)
+      ? memory.facts.filter((f): f is string => typeof f === 'string').slice(0, 10)
+      : [];
+    const existingQuestions = Array.isArray(memory.open_questions)
+      ? memory.open_questions.filter((q): q is string => typeof q === 'string').slice(0, 10)
+      : [];
+
+    const recentUserTexts = messages
+      .filter((m) => !m.isMediator)
+      .slice(-4)
+      .map((m) => m.text);
+    const crisisSample = [...recentUserTexts, draftMessage, userQuestion, transcriptText]
+      .filter(Boolean)
+      .join('\n');
+    const crisis = detectCrisisSignal(crisisSample);
+    if (crisis.triggered) {
+      res.json({
+        ok: true,
+        result: buildStopMediationOutput(crisis.category, existingFacts, existingQuestions),
       });
       return;
     }
@@ -421,31 +497,11 @@ async function startServer() {
       return;
     }
 
-    const participants = Array.isArray(body.participants)
-      ? body.participants
-          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-          .map((item) => item.trim().slice(0, 60))
-          .slice(0, 8)
-      : [];
-
-    const messages = Array.isArray(body.messages)
-      ? (body.messages as IncomingMessage[])
-          .filter((m) => m && typeof m.message === 'string' && m.message.trim().length > 0)
-          .slice(-25)
-          .map((m) => ({
-            sender: typeof m.sender_name === 'string' ? m.sender_name.trim().slice(0, 60) : 'Účastník',
-            text: String(m.message).trim().slice(0, 1500),
-            isMediator: Boolean(m.is_mediator),
-          }))
-      : [];
-
-    const memory = (body.caseMemory && typeof body.caseMemory === 'object' ? body.caseMemory : {}) as IncomingCaseMemory;
-    const existingFacts = Array.isArray(memory.facts)
-      ? memory.facts.filter((f): f is string => typeof f === 'string').slice(0, 10)
-      : [];
-    const existingQuestions = Array.isArray(memory.open_questions)
-      ? memory.open_questions.filter((q): q is string => typeof q === 'string').slice(0, 10)
-      : [];
+    const lockKey = `${uid}:${caseId || 'global'}:${action}`;
+    if (!inFlightLock.acquire(lockKey)) {
+      res.status(409).json({ error: 'Mediátor práve spracúva predchádzajúcu požiadavku…' });
+      return;
+    }
 
     const transcript = messages.length
       ? messages.map((m) => `${m.isMediator ? '[Mediátor]' : m.sender}: ${m.text}`).join('\n')
@@ -460,37 +516,26 @@ async function startServer() {
       action,
     }).formatted;
 
-    const promptLines =
-      action === 'analyze_transcript'
-        ? [
-            'Skopírovaný rozhovor na nestrannú mediačnú analýzu:',
-            transcriptText,
-            ...(userQuestion ? ['', `Osobitná otázka alebo cieľ používateľa: ${userQuestion}`] : []),
-            ...(knowledgeContext ? ['', knowledgeContext] : []),
-          ]
-        : [
-            `Téma rozhovoru: ${title}`,
-            `Účastníci: ${participants.join(', ') || 'Účastník 1, Účastník 2'}`,
-            `Doteraz zaznamenané fakty: ${existingFacts.join(' | ') || 'žiadne'}`,
-            `Otvorené otázky: ${existingQuestions.join(' | ') || 'žiadne'}`,
-            '',
-            'História posledných správ:',
-            transcript,
-            ...(action === 'private_coach'
-              ? ['', `Koncept správy na súkromnú konzultáciu: ${draftMessage || '(prázdny koncept)'}`]
-              : userQuestion
-                ? ['', `Priama otázka pre mediátora: ${userQuestion}`]
-                : []),
-            ...(knowledgeContext ? ['', knowledgeContext] : []),
-          ];
+    const promptText = buildMediatorPrompt({
+      action,
+      title,
+      participants,
+      existingFacts,
+      existingQuestions,
+      messages,
+      userQuestion,
+      draftMessage,
+      transcriptText,
+      knowledgeContext,
+    });
 
     rateLimiter.mark(uid, action);
 
     try {
       const jsonText = await generateWithRetry(
         ai,
-        promptLines.join('\n'),
-        buildSystemInstruction(action, mode),
+        promptText,
+        buildHardenedSystemInstruction(action, mode),
       );
       const parsed = JSON.parse(jsonText) as unknown;
       const result = sanitizeMediatorOutput(parsed, existingFacts, existingQuestions);
@@ -500,10 +545,10 @@ async function startServer() {
       const mapped = classifyGeminiError(error);
       console.error('[mediate] Gemini error:', mapped.status, error instanceof Error ? error.message : error);
       res.status(mapped.status).json({ error: mapped.message });
+    } finally {
+      inFlightLock.release(lockKey);
     }
   });
-
-  const CASE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
   async function requireFirebaseUid(req: Request, res: Response): Promise<string | null> {
     const authHeader = String(req.headers.authorization || '');
@@ -612,6 +657,50 @@ async function startServer() {
     } catch (error) {
       console.error('[push] notify error:', error instanceof Error ? error.message : error);
       res.status(502).json({ ok: false, error: 'Odoslanie upozornenia zlyhalo.' });
+    }
+  });
+
+  app.post('/api/report-ai', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+
+    const limit = rateLimiter.check(uid, 'report_ai');
+    if (!limit.allowed) {
+      res.status(429).json({ ok: false, retry_after: limit.retryAfter });
+      return;
+    }
+
+    const body = (req.body || {}) as { caseId?: unknown; messageId?: unknown; reason?: unknown; details?: unknown };
+    const caseId = typeof body.caseId === 'string' ? body.caseId.trim() : '';
+    const messageId = typeof body.messageId === 'string' ? body.messageId.trim().slice(0, 64) : '';
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    const details = typeof body.details === 'string' ? body.details.trim().slice(0, 400) : '';
+
+    if (!messageId || !ALLOWED_REPORT_REASONS.has(reason) || (caseId && !CASE_ID_RE.test(caseId))) {
+      res.status(400).json({ ok: false, error: 'Neplatné údaje nahlásenia odpovede AI.' });
+      return;
+    }
+
+    rateLimiter.mark(uid, 'report_ai');
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.json({ ok: true, persisted: false });
+      return;
+    }
+
+    try {
+      await saveAiReport(sa, FIRESTORE_DATABASE_ID, {
+        reporterUid: uid,
+        caseId,
+        messageId,
+        reason,
+        details,
+      });
+      res.json({ ok: true, persisted: true });
+    } catch (error) {
+      rateLimiter.release(uid, 'report_ai');
+      console.error('[report-ai] error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Uloženie nahlásenia zlyhalo.' });
     }
   });
 

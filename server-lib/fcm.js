@@ -233,3 +233,30 @@ export async function sendFcmNotification(sa, payload) {
     response.status === 404 || errorCode === 'UNREGISTERED' || errorCode === 'INVALID_ARGUMENT';
   return { ok: false, unregistered, status: response.status, errorCode };
 }
+
+export async function saveAiReport(sa, databaseId, report) {
+  const accessToken = await getGoogleAccessToken(sa);
+  const reportId = `rep_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const url = `${firestoreDocBase(sa.projectId, databaseId)}/ai_reports/${encodeURIComponent(reportId)}`;
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      fields: {
+        reporterUid: { stringValue: String(report?.reporterUid || '') },
+        caseId: { stringValue: String(report?.caseId || '') },
+        messageId: { stringValue: String(report?.messageId || '').slice(0, 64) },
+        reason: { stringValue: String(report?.reason || 'other').slice(0, 40) },
+        details: { stringValue: String(report?.details || '').slice(0, 400) },
+        createdAt: { timestampValue: new Date().toISOString() },
+      },
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Firestore saveAiReport failed (${response.status})`);
+  }
+  return reportId;
+}

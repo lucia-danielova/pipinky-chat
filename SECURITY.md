@@ -1,21 +1,15 @@
-# Security Policy
+# Bezpečnostná politika (Security Policy)
 
-## Supported Versions
+## Nahlásenie zraniteľnosti
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Ak nájdete bezpečnostnú chybu alebo problém s ochranou súkromia v aplikácii **Mediačný priestor**, prosíme o zodpovedné nahlásenie pred verejným zverejnením:
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+- **Kontakt:** `luciadanielova1@gmail.com`
+- **GitHub Security Advisories:** cez záložku *Security → Advisories* v repozitári `lucia-danielova/pipinky-chat`.
 
-## Reporting a Vulnerability
+Na hlásenia odpovedáme spravidla do 48 hodín a kritické opravy nasadzujeme bezodkladne po overení.
 
-Use this section to tell people how to report a vulnerability.
+## Rozsah ochrany
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+- Neposielajte do hlásenia cudzie osobné údaje ani prístupové kľúče.
+- Obsah súkromných konverzácií je chránený pravidlami Cloud Firestore (`isCaseMember`) a všetky serverové API koncové body (`/api/mediate`, `/api/report-ai`, `/api/push/*`) vyžadujú platný Firebase ID Token.

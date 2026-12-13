@@ -136,18 +136,21 @@ export function computeTemperatureSignal({ mood = 'default', paceStatus = 'calm'
 
   let level = 'green';
   let label = 'Konštruktívny tón';
+  const gottman = detectGottmanHorsemen(userMessages);
 
   if (
     mood === 'conflict' ||
     paceStatus === 'slow_down' ||
-    (lastUserTone?.level === 'sharp' && prevUserTone?.level === 'sharp')
+    (lastUserTone?.level === 'sharp' && prevUserTone?.level === 'sharp') ||
+    gottman.score >= 3
   ) {
     level = 'red';
     label = 'Vysoké napätie';
   } else if (
     lastUserTone?.level === 'sharp' ||
     lastUserTone?.level === 'defensive' ||
-    paceStatus === 'active'
+    paceStatus === 'active' ||
+    gottman.score >= 2
   ) {
     level = 'orange';
     label = 'Rastúce napätie';
@@ -156,6 +159,7 @@ export function computeTemperatureSignal({ mood = 'default', paceStatus = 'calm'
   return {
     level,
     label,
+    horsemen: gottman.detected,
     shouldNudge: level === 'red' && Boolean(latestRelevant) && !latestIsMediator,
     latestTriggerId: latestRelevant ? String(latestRelevant.id ?? '') : '',
   };
@@ -214,4 +218,106 @@ export function detectActivePause(messages = [], currentParticipant = '', nowMs 
     return { participantName, minutes };
   }
   return null;
+}
+
+function stripAccents(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+const CLIENT_VIOLENCE_RE =
+  /\b(udrel|udrela|udri|bije|zmlatil|zmlatila|facku|fackal|fackala|zbil|zbila|zbijem\s+ta|zmlatim\s+ta|rozbijem\s+ti|zlomim\s+ti|zabijem\s+ta|zabit\s+ta|zabije\s+ma|chce\s+ma\s+zabit|uskrtim|skrtil\s+ma|skrtila\s+ma|napadol\s+ma|napadla\s+ma|vyhraza\s+sa\s+mi|bojim\s+sa\s+o\s+zivot|fyzick\w*\s+nasil|domac\w*\s+nasil|uhodil\s+me|zabiju\s+te)\b/i;
+
+const CLIENT_SELF_HARM_RE =
+  /\b(chcem\s+sa\s+zabit|zabijem\s+sa|chci\s+se\s+zabit|zabiju\s+se|skoncujem\s+so\s+zivotom|ukoncim\s+zivot|samovrazd\w*|sebevrazd\w*|ublizim\s+si|chcem\s+si\s+ublizit|nechcem\s+uz\s+zit|nechcem\s+zit)\b/i;
+
+export function detectClientCrisisSignal(text) {
+  const normalized = stripAccents(text);
+  if (!normalized.trim()) return { triggered: false, category: null };
+  if (CLIENT_SELF_HARM_RE.test(normalized)) return { triggered: true, category: 'self_harm' };
+  if (CLIENT_VIOLENCE_RE.test(normalized)) return { triggered: true, category: 'violence' };
+  return { triggered: false, category: null };
+}
+
+const HORSEMAN_CRITICISM_RE = /\b(vzdycky|vzdy|nikdy|kazdy den|stale len|ty si tak|si sebeck|si neschopn)\b/i;
+const HORSEMAN_CONTEMPT_RE = /\b(smiesny|smiesna|trapny|trapna|idiot|hlupak|hlupa|chudak|uboziak|na smiech)\b/i;
+const HORSEMAN_DEFENSIVENESS_RE = /\b(nie je pravda|ale ty|ja za to nemozem|to je tvoja vina|kvôli tebe|kvoli tebe|prehanas|vymyslas si)\b/i;
+const HORSEMAN_STONEWALLING_RE = /\b(nemam sa s tebou o com bavit|kaslem na to|koncim|nebudem odpisovat|odchadzam|dost bolo|nema to zmysel)\b/i;
+
+export function detectGottmanHorsemen(messages = []) {
+  const recent = (Array.isArray(messages) ? messages : [])
+    .filter((m) => m && !m.is_mediator && m.message_type !== 'mediator' && m.message_type !== 'system')
+    .slice(-4);
+  const found = new Set();
+  for (const msg of recent) {
+    const clean = stripAccents(msg.message);
+    if (!clean) continue;
+    if (HORSEMAN_CRITICISM_RE.test(clean)) found.add('Kritika');
+    if (HORSEMAN_CONTEMPT_RE.test(clean)) found.add('Pohŕdanie');
+    if (HORSEMAN_DEFENSIVENESS_RE.test(clean)) found.add('Defenzíva');
+    if (HORSEMAN_STONEWALLING_RE.test(clean)) found.add('Ignorovanie');
+  }
+  const detected = [...found];
+  const score = detected.length + (found.has('Pohŕdanie') ? 1 : 0);
+  return { detected, score, escalated: score >= 2 };
+}
+
+export function buildWarmInviteMessage({ title = '', inviterName = '', situationSummary = '', shareUrl = '' } = {}) {
+  const cleanTitle = String(title || '').trim();
+  const cleanInviter = String(inviterName || '').trim();
+  const cleanSummary = String(situationSummary || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 140);
+  const topic = cleanTitle && cleanTitle !== 'Súkromný rozhovor' ? `téme „${cleanTitle}“` : 'tom, čo riešime';
+  const opener = cleanInviter ? `Ahoj, tu ${cleanInviter}. ` : 'Ahoj. ';
+  const middle = cleanSummary
+    ? `Nechcem sa hádať, záleží mi na tom, aby sme sa v pokoji pochopili (${topic}). Pripravil/a som nám neutrálny priestor na pár minút — môj východiskový pohľad: „${cleanSummary}“.`
+    : `Nechcem sa hádať, záleží mi na tom, aby sme sa v ${topic} navzájom pochopili. Otvoril/a som nám na 10 minút neutrálny priestor bez zbytočných výčitiek.`;
+  return shareUrl ? `${opener}${middle}\n\nStačí kliknúť sem: ${shareUrl}` : `${opener}${middle}`;
+}
+
+export function shouldApplySlowDownFriction({ paceStatus = 'calm', temperatureLevel = 'green', toneLevel = 'calm' } = {}) {
+  const stressedRoom = paceStatus === 'slow_down' || temperatureLevel === 'red';
+  const tenseDraft = toneLevel === 'sharp' || toneLevel === 'defensive';
+  return stressedRoom && tenseDraft;
+}
+
+export function draftStorageKey(caseId) {
+  return `pipinky-draft-v1:${String(caseId || '').trim()}`;
+}
+
+export function saveLocalDraft(storage, caseId, text) {
+  const key = draftStorageKey(caseId);
+  if (!storage || !caseId) return false;
+  try {
+    const val = String(text || '');
+    if (!val.trim()) storage.removeItem(key);
+    else storage.setItem(key, val);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadLocalDraft(storage, caseId) {
+  const key = draftStorageKey(caseId);
+  if (!storage || !caseId) return '';
+  try {
+    return String(storage.getItem(key) || '');
+  } catch {
+    return '';
+  }
+}
+
+export function clearLocalDraft(storage, caseId) {
+  const key = draftStorageKey(caseId);
+  if (!storage || !caseId) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Ignore storage errors cleanly.
+  }
 }

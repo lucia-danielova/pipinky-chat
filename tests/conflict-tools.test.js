@@ -4,13 +4,20 @@ import {
   QUICK_REACTIONS,
   SCENARIO_TEMPLATES,
   analyzeMessageTone,
+  buildWarmInviteMessage,
+  clearLocalDraft,
   computeBridgeProgress,
   computeTemperatureSignal,
   detectActivePause,
+  detectClientCrisisSignal,
+  detectGottmanHorsemen,
   formatPauseAnnouncement,
   formatPauseMinutesSk,
+  loadLocalDraft,
   parseReactionMessage,
   sanitizeReactionStructuredData,
+  saveLocalDraft,
+  shouldApplySlowDownFriction,
 } from '../src/conflict-tools.js';
 
 test('SCENARIO_TEMPLATES and QUICK_REACTIONS expose expected defaults', () => {
@@ -122,4 +129,67 @@ test('pause declension, announcement, and active pause detection work in Slovak'
     ),
     null,
   );
+});
+
+test('detectGottmanHorsemen escalates tension signal accurately', () => {
+  const calm = detectGottmanHorsemen([
+    { id: 1, is_mediator: false, message_type: 'chat', message: 'Dohodnime sa na utorku o 17:00.' },
+  ]);
+  assert.deepEqual(calm.detected, []);
+  assert.equal(calm.escalated, false);
+
+  const heated = detectGottmanHorsemen([
+    { id: 1, is_mediator: false, message_type: 'chat', message: 'Ty vždy všetko kazíš a si smiešny!' },
+    { id: 2, is_mediator: false, message_type: 'chat', message: 'Ja za to nemôžem, kašlem na to, končím.' },
+  ]);
+  assert.ok(heated.detected.includes('Kritika'));
+  assert.ok(heated.detected.includes('Pohŕdanie'));
+  assert.ok(heated.detected.includes('Defenzíva'));
+  assert.ok(heated.detected.includes('Ignorovanie'));
+  assert.equal(heated.escalated, true);
+
+  const temp = computeTemperatureSignal({
+    messages: [
+      { id: 1, is_mediator: false, message_type: 'chat', message: 'Ty vždy všetko kazíš a si smiešny!' },
+      { id: 2, is_mediator: false, message_type: 'chat', message: 'Ja za to nemôžem, kašlem na to.' },
+    ],
+  });
+  assert.equal(temp.level, 'red');
+  assert.ok(temp.horsemen.length >= 3);
+});
+
+test('detectClientCrisisSignal, warm invite builder, slow_down friction, and local draft helpers work reliably', () => {
+  assert.equal(detectClientCrisisSignal('Včera ma udrel a vyhráža sa mi').triggered, true);
+  assert.equal(detectClientCrisisSignal('Chcem sa zabiť').category, 'self_harm');
+  assert.equal(detectClientCrisisSignal('Zabíja ma táto práca, nestíham').triggered, false);
+
+  const warm = buildWarmInviteMessage({
+    title: 'Domácnosť',
+    inviterName: 'Lucia',
+    situationSummary: 'Chcem pokojne nastaviť rozdelenie prác',
+    shareUrl: 'https://lucia-danielova.github.io/pipinky-chat/#invite=MED-123456',
+  });
+  assert.ok(warm.includes('Ahoj, tu Lucia.'));
+  assert.ok(warm.includes('Domácnosť'));
+  assert.ok(warm.includes('MED-123456'));
+
+  assert.equal(
+    shouldApplySlowDownFriction({ paceStatus: 'slow_down', temperatureLevel: 'red', toneLevel: 'sharp' }),
+    true,
+  );
+  assert.equal(
+    shouldApplySlowDownFriction({ paceStatus: 'calm', temperatureLevel: 'green', toneLevel: 'calm' }),
+    false,
+  );
+
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  };
+  assert.equal(saveLocalDraft(mockStorage, 'case-1', 'Rozpísaná myšlienka'), true);
+  assert.equal(loadLocalDraft(mockStorage, 'case-1'), 'Rozpísaná myšlienka');
+  clearLocalDraft(mockStorage, 'case-1');
+  assert.equal(loadLocalDraft(mockStorage, 'case-1'), '');
 });
