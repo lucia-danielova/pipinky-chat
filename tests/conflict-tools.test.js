@@ -13,6 +13,8 @@ import {
   detectGottmanHorsemen,
   formatPauseAnnouncement,
   formatPauseMinutesSk,
+  formatUnreadPillLabel,
+  getPhaseMicrocopy,
   loadLocalDraft,
   parseReactionMessage,
   sanitizeReactionStructuredData,
@@ -192,4 +194,16 @@ test('detectClientCrisisSignal, warm invite builder, slow_down friction, and loc
   assert.equal(loadLocalDraft(mockStorage, 'case-1'), 'Rozpísaná myšlienka');
   clearLocalDraft(mockStorage, 'case-1');
   assert.equal(loadLocalDraft(mockStorage, 'case-1'), '');
+});
+
+test('getPhaseMicrocopy and formatUnreadPillLabel return accurate Slovak microcopy', () => {
+  assert.equal(getPhaseMicrocopy('intake').placeholder, 'Popíš za seba, ako to vidíš…');
+  assert.equal(getPhaseMicrocopy('needs').mediatorCta, 'Pomenovať potreby');
+  assert.equal(getPhaseMicrocopy('compromise').mediatorCta, 'Nájsť spoločný návrh');
+  assert.equal(getPhaseMicrocopy('resolved').mediatorCta, 'Skontrolovať dohodu');
+  assert.equal(getPhaseMicrocopy('unknown').thinkingLabel, 'Mediátor číta vaše pohľady…');
+
+  assert.equal(formatUnreadPillLabel(1), '↓ 1 nová správa');
+  assert.equal(formatUnreadPillLabel(3), '↓ 3 nové správy');
+  assert.equal(formatUnreadPillLabel(6), '↓ 6 nových správ');
 });

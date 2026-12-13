@@ -1288,3 +1288,133 @@
   word-break: break-all;
 }
 
+/* Native Capacitor Feel, Overscroll & Selection Control */
+html,
+body,
+.chat-messages {
+  overscroll-behavior-y: contain;
+}
+
+.case-header,
+.chat-dock,
+.mediation-scene-stage,
+button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.message-body,
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Comfort Thumb Zone Targets (44px+) */
+@media (max-width: 640px) {
+  #mediate-button,
+  #coach-button,
+  #send-button,
+  #voice-button,
+  #attach-button {
+    min-height: 44px;
+  }
+}
+
+/* Distinct Private Coach Atmospheric Isolation */
+.coach-drawer {
+  border: 2px solid rgba(139, 92, 246, 0.42);
+  background: linear-gradient(180deg, rgba(165, 148, 249, 0.14), rgba(165, 148, 249, 0.05)), var(--surface);
+  box-shadow: 0 18px 48px rgba(109, 40, 217, 0.22);
+}
+
+html[data-theme='dark'] .coach-drawer {
+  background: linear-gradient(180deg, rgba(139, 92, 246, 0.2), rgba(15, 23, 42, 0.96)), #0f172a;
+}
+
+.coach-drawer .privacy-note {
+  color: #6d28d9;
+  font-weight: 700;
+}
+
+html[data-theme='dark'] .coach-drawer .privacy-note {
+  color: #c4b5fd;
+}
+
+/* Floating Smart Auto-Scroll Unread Pill */
+.chat-stage {
+  position: relative;
+}
+
+.new-messages-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: var(--accent-1, #1b5c78);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.24);
+  white-space: nowrap;
+}
+
+.new-messages-pill[hidden] {
+  display: none !important;
+}
+
+/* Clickable Bridge Phase Indicator & Interactive Memory Items */
+#scene-bridge-steps {
+  cursor: pointer;
+}
+
+.memory-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.memory-dispute-btn {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.memory-dispute-btn:hover {
+  color: var(--ink);
+  border-color: var(--accent-1, var(--coral));
+}
+
+/* Grouped Multi-Party Messages */
+.message-row.is-grouped {
+  margin-top: -4px;
+}
+
+.message-row.is-grouped .msg-avatar {
+  visibility: hidden;
+}
+
+.message-row.is-grouped .message-meta {
+  display: none;
+}
+
+#chat-empty-share-btn {
+  margin-top: 10px;
+}
+
+#chat-empty-share-btn[hidden] {
+  display: none !important;
+}
+

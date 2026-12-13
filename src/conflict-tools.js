@@ -321,3 +321,42 @@ export function clearLocalDraft(storage, caseId) {
     // Ignore storage errors cleanly.
   }
 }
+
+const PHASE_MICROCOPY = Object.freeze({
+  intake: Object.freeze({
+    placeholder: 'Popíš za seba, ako to vidíš…',
+    mediatorCta: 'Zhrnúť oba pohľady',
+    thinkingLabel: 'Mediátor číta vaše pohľady…',
+  }),
+  exploration: Object.freeze({
+    placeholder: 'Popíš za seba, ako to vidíš…',
+    mediatorCta: 'Zhrnúť oba pohľady',
+    thinkingLabel: 'Mediátor číta vaše pohľady…',
+  }),
+  needs: Object.freeze({
+    placeholder: 'Čo teraz najviac potrebuješ?',
+    mediatorCta: 'Pomenovať potreby',
+    thinkingLabel: 'Mediátor hľadá spoločné potreby…',
+  }),
+  compromise: Object.freeze({
+    placeholder: 'Navrhni krok, ktorý funguje pre oboch…',
+    mediatorCta: 'Nájsť spoločný návrh',
+    thinkingLabel: 'Mediátor pripravuje návrh…',
+  }),
+  resolved: Object.freeze({
+    placeholder: 'Doplň poznámku k dohode…',
+    mediatorCta: 'Skontrolovať dohodu',
+    thinkingLabel: 'Mediátor kontroluje dohodu…',
+  }),
+});
+
+export function getPhaseMicrocopy(phase) {
+  return PHASE_MICROCOPY[phase] || PHASE_MICROCOPY.intake;
+}
+
+export function formatUnreadPillLabel(count) {
+  const n = Math.max(1, Math.floor(Number(count) || 1));
+  if (n === 1) return '↓ 1 nová správa';
+  if (n <= 4) return `↓ ${n} nové správy`;
+  return `↓ ${n} nových správ`;
+}

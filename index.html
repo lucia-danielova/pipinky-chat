@@ -321,7 +321,7 @@
                   </div>
                   <div class="profile-toggle-row">
                     <label class="profile-toggle-label" for="profile-pro-toggle">
-                      <span>Rozšírené funkcie (PRO)</span>
+                      <span>Rozšírené nástroje mediácie</span>
                     </label>
                     <input id="profile-pro-toggle" class="profile-switch" type="checkbox" />
                   </div>
@@ -438,8 +438,8 @@
                 <button id="toggle-perimeter-stickers" class="button button-subtle" type="button" aria-pressed="true">Nálepky okolo: Zap</button>
                 <button id="menu-analyze-button" class="button button-subtle pro-only" type="button">Analyzovať skopírovaný chat</button>
                 <button id="export-button" class="button button-subtle pro-only" type="button" aria-label="Exportovať zápis" title="Exportovať zápis">Zápisnica</button>
-                <button id="delete-case-button" class="button button-subtle button-danger-subtle pro-only" type="button" aria-label="Zmazať prípad" title="Natrvalo zmazať prípad">Zmazať chat</button>
-                <button id="logout-button" class="button button-subtle" type="button" aria-label="Odísť" title="Odísť">Odísť z chatu</button>
+                <button id="delete-case-button" class="button button-subtle button-danger-subtle pro-only" type="button" aria-label="Opustiť miestnosť natrvalo" title="Natrvalo zmazať miestnosť">Zmazať miestnosť</button>
+                <button id="logout-button" class="button button-subtle" type="button" aria-label="Zavrieť náhľad" title="Späť na zoznam chatov">Zavrieť náhľad</button>
               </div>
             </div>
           </div>
@@ -553,7 +553,7 @@
                   <span id="scene-temp-dot" class="scene-temp-dot" data-temp="green" title="Konštruktívny tón" aria-label="Tón rozhovoru: Konštruktívny tón"></span>
                   <span id="scene-mediator-status" class="scene-mediator-status">Mediátor</span>
                 </div>
-                <div id="scene-bridge-steps" class="scene-bridge-steps" aria-label="Fáza mosta k dohode">
+                <div id="scene-bridge-steps" class="scene-bridge-steps" role="button" tabindex="0" title="Zobraziť pamäť prípadu" aria-label="Fáza mosta k dohode — klikni pre pamäť prípadu">
                   <span class="bridge-stone-pip is-lit" data-bridge-pip="1"></span>
                   <span class="bridge-stone-pip" data-bridge-pip="2"></span>
                   <span class="bridge-stone-pip" data-bridge-pip="3"></span>
@@ -597,12 +597,15 @@
             </div>
             <h3>Kruh porozumenia je pripravený</h3>
             <p id="chat-empty-copy">Napíš správu alebo zavolaj mediátora.</p>
+            <button id="chat-empty-share-btn" class="button button-primary button-sm" type="button" hidden>Pozvať druhú stranu</button>
             <div class="starter-prompts pro-only" role="group" aria-label="Rýchle začiatky rozhovoru">
               <button type="button" class="starter-chip" data-starter="Chcem sa pokojne porozprávať o tom, čo ma teraz ťaží, a nájsť spoločné riešenie.">„Chcem sa pokojne porozprávať o…“</button>
               <button type="button" class="starter-chip" data-starter="Záleží mi na našom vzťahu a chcem, aby sme sa navzájom vypočuli bez napätia.">„Záleží mi na tom, aby sme sa vypočuli.“</button>
               <button type="button" class="starter-chip" data-starter="Môžeme si rozdeliť ďalšie kroky tak, aby to vyhovovalo obom stranám?">„Nájdime dohodu pre obe strany.“</button>
             </div>
           </div>
+
+          <button id="new-messages-pill" class="new-messages-pill" type="button" hidden>↓ 1 nová správa</button>
         </div>
 
         <footer class="chat-dock">
@@ -616,7 +619,7 @@
                 </button>
                 <div>
                   <h2 id="coach-title">Súkromný kouč</h2>
-                  <p class="privacy-note">Vidíš ho iba ty · Osobná podpora</p>
+                  <p class="privacy-note">🔒 Len pre tvoje oči · Ostatní v chate toto nevidia</p>
                 </div>
               </div>
             </div>
@@ -681,7 +684,7 @@
 
               <form id="coach-direct-form" class="coach-direct-form">
                 <label class="sr-only" for="coach-direct-input">Súkromná otázka pre kouča</label>
-                <input id="coach-direct-input" type="text" maxlength="1000" placeholder="Opýtaj sa kouča súkromne (napr. ako reagovať pokojne?)" />
+                <input id="coach-direct-input" type="text" maxlength="1000" placeholder="Píšeš len súkromnému koučovi — ostatní toto nevidia" />
                 <button id="coach-direct-submit" class="button button-lavender" type="submit">Konzultovať</button>
               </form>
 
