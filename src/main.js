@@ -10,6 +10,14 @@ import {
 } from './push.js';
 import { loadProfile, resolveProfileDisplay, saveProfile } from './profile.js';
 import {
+  canRestoreSessionCase,
+  clearLegacyRecentCases,
+  clearRecentCasesForUser,
+  loadRecentCasesForUser,
+  readLegacyRecentCases,
+  saveRecentCasesForUser,
+} from './recent-cases.js';
+import {
   MAX_VOICE_DATA_URL_LENGTH,
   MAX_VOICE_SECONDS,
   blobToDataUrl,
@@ -123,12 +131,16 @@ function updateAuthBar(user) {
       switchTab('chats');
       renderRecentCases();
     }
+    void reconcileRecentCasesForUser(user);
   } else {
     currentUser = null;
+    lastReconciledUid = '';
+    safeStorageRemove(sessionStorage, sessionCaseKey);
     signedOutCard.hidden = false;
     signedInCard.hidden = true;
     userLabel.textContent = '';
     renderProfileUI({ syncInputs: true });
+    renderRecentCases();
     if (!pendingInviteFromLink) resetAuthPrompt();
   }
 }
@@ -178,7 +190,6 @@ const modeSelect = $('#mediator-mode-select');
 const headerMoreToggle = $('#header-more-toggle');
 
 const sessionCaseKey = 'mediation-active-case';
-const recentCasesKey = 'mediation-recent-cases-v1';
 const proModeStorageKey = 'pipinky-pro-mode-v1';
 const perimeterStickersKey = 'pipinky-perimeter-stickers-v1';
 const safetyNotice = 'Možné ohrozenie: uprednostnite bezpečie. Pri bezprostrednom nebezpečenstve kontaktujte miestne tiesňové služby.';
@@ -201,6 +212,7 @@ let pauseAnnounced = false;
 let caseVersion = 0;
 let lobbyBusy = false;
 let joinedParticipants = [];
+let lastReconciledUid = '';
 let mediateCooldownUntil = 0;
 let coachCooldownUntil = 0;
 let mediateInFlight = false;
@@ -318,25 +330,19 @@ function safeStorageRemove(storage, key) {
   }
 }
 
-function loadRecentCases() {
-  try {
-    const raw = safeStorageGet(localStorage, recentCasesKey);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((item) => item && typeof item.id === 'string' && typeof item.case_code === 'string')
-      : [];
-  } catch {
-    return [];
-  }
+function loadRecentCases(userId = currentUser?.id) {
+  return loadRecentCasesForUser(userId);
 }
 
 function saveRecentCase(caseData, participantName, password = '', extra = {}) {
-  const existing = loadRecentCases().find((item) => item.id === caseData.id);
+  const userId = currentUser?.id;
+  if (!userId || !caseData?.id) return;
+  const currentList = loadRecentCases(userId);
+  const existing = currentList.find((item) => item.id === caseData.id);
   const rememberedPassword = password || casePassword || existing?.password || '';
   const lastMessage = extra.lastMessage ?? existing?.lastMessage ?? '';
   const updatedAt = extra.updatedAt ?? Date.now();
-  const list = loadRecentCases().filter((item) => item.id !== caseData.id);
+  const list = currentList.filter((item) => item.id !== caseData.id);
   list.unshift({
     id: caseData.id,
     case_code: caseData.case_code,
@@ -345,14 +351,16 @@ function saveRecentCase(caseData, participantName, password = '', extra = {}) {
     ...(rememberedPassword ? { password: rememberedPassword } : {}),
     ...(lastMessage ? { lastMessage } : {}),
     updatedAt,
+    ownerUid: userId,
   });
-  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 30)));
+  saveRecentCasesForUser(userId, list);
   renderRecentCases();
 }
 
 function updateRecentCasePreview(caseId, message) {
-  if (!caseId || !message) return;
-  const list = loadRecentCases();
+  const userId = currentUser?.id;
+  if (!userId || !caseId || !message) return;
+  const list = loadRecentCases(userId);
   const index = list.findIndex((item) => item.id === caseId);
   if (index === -1) return;
   const summary = summarizeLastMessage(message);
@@ -362,11 +370,12 @@ function updateRecentCasePreview(caseId, message) {
     ...list[index],
     ...(summary ? { lastMessage: summary } : {}),
     updatedAt: Math.max(Number(list[index].updatedAt) || 0, msgTime),
+    ownerUid: userId,
   };
   list.splice(index, 1);
   list.unshift(updatedItem);
   list.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list.slice(0, 30)));
+  saveRecentCasesForUser(userId, list);
   renderRecentCases();
 }
 
@@ -375,9 +384,88 @@ function getRememberedCasePassword(caseId) {
 }
 
 function removeRecentCase(caseId) {
-  const list = loadRecentCases().filter((item) => item.id !== caseId);
-  safeStorageSet(localStorage, recentCasesKey, JSON.stringify(list));
+  const userId = currentUser?.id;
+  if (!userId) return;
+  const list = loadRecentCases(userId).filter((item) => item.id !== caseId);
+  saveRecentCasesForUser(userId, list);
   renderRecentCases();
+}
+
+async function reconcileRecentCasesForUser(user) {
+  const userId = user?.id;
+  if (!userId || lastReconciledUid === userId) return;
+  lastReconciledUid = userId;
+
+  try {
+    let workingList = loadRecentCasesForUser(userId);
+    const legacyItems = readLegacyRecentCases();
+    if (legacyItems.length > 0) {
+      const legacyResults = await Promise.all(
+        legacyItems.map(async (item) => {
+          const res = await supabase
+            .from('case_members')
+            .select('participant_name')
+            .eq('case_id', item.id)
+            .eq('user_id', userId)
+            .maybeSingle();
+          return { item, res };
+        }),
+      );
+      const existingIds = new Set(workingList.map((i) => i.id));
+      for (const { item, res } of legacyResults) {
+        if (!res.error && res.data && !existingIds.has(item.id)) {
+          workingList.push({
+            ...item,
+            participantName: res.data.participant_name || item.participantName || '',
+            ownerUid: userId,
+          });
+          existingIds.add(item.id);
+        }
+      }
+      if (legacyResults.every(({ res }) => !res.error)) {
+        workingList = saveRecentCasesForUser(userId, workingList);
+        clearLegacyRecentCases();
+      }
+    }
+
+    if (workingList.length === 0) {
+      if (currentUser?.id === userId) {
+        renderRecentCases();
+        renderProfileUI();
+      }
+      return;
+    }
+
+    const membershipChecks = await Promise.all(
+      workingList.map(async (item) => {
+        const res = await supabase
+          .from('case_members')
+          .select('participant_name')
+          .eq('case_id', item.id)
+          .eq('user_id', userId)
+          .maybeSingle();
+        return { item, res };
+      }),
+    );
+
+    const verifiedList = membershipChecks
+      .filter(({ res }) => Boolean(res.error || res.data))
+      .map(({ item, res }) => ({
+        ...item,
+        ...(res.data?.participant_name ? { participantName: res.data.participant_name } : {}),
+        ownerUid: userId,
+      }));
+
+    if (verifiedList.length !== workingList.length || legacyItems.length > 0) {
+      saveRecentCasesForUser(userId, verifiedList);
+    }
+    if (currentUser?.id === userId) {
+      renderRecentCases();
+      renderProfileUI();
+    }
+  } catch {
+    // Ignore background reconciliation errors cleanly.
+  }
 }
 
 function renderRecentCases() {
@@ -470,26 +558,27 @@ async function resumeRecentCase(item) {
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
-    if (data.session?.user) {
-      try {
-        await openCase(item.id, data.session.user);
-        if (item.password) casePassword = item.password;
-        return;
-      } catch (openError) {
-        if (!(openError instanceof CaseUnavailableError)) throw openError;
-      }
+    const user = data.session?.user;
+    if (!user?.id) {
+      throw new Error('Najprv sa prihlás do svojho účtu.');
     }
-    switchTab('join');
-    $('#join-case-code').value = item.case_code;
-    $('#join-password').value = item.password || '';
-    if (item.password) {
-      setLobbyBusy(false);
-      await verifyAndPreviewJoin(item.case_code, item.password, { fromLink: true });
+    if (item.ownerUid && item.ownerUid !== user.id) {
+      removeRecentCase(item.id);
+      throw new Error('Tento rozhovor patrí inému účtu.');
+    }
+    try {
+      await openCase(item.id, user);
+      if (item.password) casePassword = item.password;
       return;
+    } catch (openError) {
+      if (openError instanceof CaseUnavailableError) {
+        removeRecentCase(item.id);
+        throw new Error('K tomuto rozhovoru už nemáš prístup alebo bol zmazaný.', {
+          cause: openError,
+        });
+      }
+      throw openError;
     }
-    $('#join-manual-details').open = true;
-    $('#join-password').focus();
-    showError(loginError, new Error(`Pre opätovný vstup do ${item.case_code} zadajte heslo miestnosti.`));
   } catch (error) {
     showError(loginError, error);
   } finally {
@@ -696,6 +785,7 @@ function renderCase(data) {
       case_code: data.case_code,
       title: data.title,
       participantName: currentParticipant,
+      ownerUid: currentUser?.id || '',
       ...(casePassword ? { password: casePassword } : {}),
       participants: data.participants,
       phase: data.phase,
@@ -1390,6 +1480,8 @@ $('#google-signin-button').addEventListener('click', async () => {
 $('#google-signout-button').addEventListener('click', async () => {
   clearMessage(loginError);
   pendingInviteFromLink = null;
+  lastReconciledUid = '';
+  safeStorageRemove(sessionStorage, sessionCaseKey);
   if (currentCase) await closeCase();
   await supabase.auth.signOut();
   updateAuthBar(null);
@@ -1630,7 +1722,8 @@ $('#profile-stickers-toggle')?.addEventListener('change', (event) => {
 
 $('#profile-clear-history')?.addEventListener('click', () => {
   if (!window.confirm('Naozaj vymazať lokálny zoznam chatov z tohto zariadenia?')) return;
-  safeStorageRemove(localStorage, recentCasesKey);
+  clearRecentCasesForUser(currentUser?.id);
+  clearLegacyRecentCases();
   renderRecentCases();
   renderProfileUI();
   const statusEl = $('#profile-saved-status');
@@ -1685,7 +1778,8 @@ function bindPasswordToggle(buttonSelector, inputSelector) {
 bindPasswordToggle('#toggle-join-password', '#join-password');
 
 $('#clear-recent-button')?.addEventListener('click', () => {
-  safeStorageRemove(localStorage, recentCasesKey);
+  clearRecentCasesForUser(currentUser?.id);
+  clearLegacyRecentCases();
   renderRecentCases();
 });
 
@@ -3844,12 +3938,14 @@ window.addEventListener('hashchange', () => {
 const storedCase = safeStorageGet(sessionStorage, sessionCaseKey);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let savedCaseId;
+let savedCaseObj = null;
 let savedCasePassword = '';
 if (storedCase) {
   try {
     const saved = JSON.parse(storedCase);
     if (saved && typeof saved.id === 'string' && uuidPattern.test(saved.id)) {
       savedCaseId = saved.id;
+      savedCaseObj = saved;
       if (typeof saved.password === 'string' && saved.password) savedCasePassword = saved.password;
     }
   } catch {
@@ -3868,7 +3964,7 @@ if (savedCaseId && !initialInvite) {
       const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
       updateAuthBar(data.session?.user ?? null);
-      if (!data.session?.user) {
+      if (!data.session?.user || !canRestoreSessionCase(savedCaseObj, data.session.user.id)) {
         safeStorageRemove(sessionStorage, sessionCaseKey);
         return;
       }
