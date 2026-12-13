@@ -1,6 +1,43 @@
 const CASE_CODE_EXACT = /^MED-[A-F0-9]{6}$/;
 const CASE_CODE_SEARCH = /\b(MED-[A-Fa-f0-9]{6})\b/i;
 
+export const PUBLIC_APP_ORIGIN = 'https://lucia-danielova.github.io';
+export const PUBLIC_APP_PATHNAME = '/pipinky-chat/';
+
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]', '10.0.2.2']);
+
+export function isLocalOrAppOrigin(origin) {
+  const raw = String(origin || '').trim();
+  if (!raw || raw === 'null') return true;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return true;
+    const host = parsed.hostname.toLowerCase();
+    if (LOCAL_HOSTNAMES.has(host) || host.endsWith('.local')) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+export function resolvePublicShareBase(origin, pathname, { publicBaseUrl = '' } = {}) {
+  const explicit = String(publicBaseUrl || '').trim();
+  if (explicit) {
+    try {
+      const parsed = new URL(explicit);
+      if (!isLocalOrAppOrigin(parsed.origin)) {
+        return { origin: parsed.origin, pathname: parsed.pathname || '/' };
+      }
+    } catch {
+      // Ignore malformed explicit override and fall back cleanly.
+    }
+  }
+  if (isLocalOrAppOrigin(origin)) {
+    return { origin: PUBLIC_APP_ORIGIN, pathname: PUBLIC_APP_PATHNAME };
+  }
+  return { origin: String(origin), pathname: pathname || '/' };
+}
+
 export function buildInviteUrl(origin, pathname, code, password, meta = {}) {
   const normalizedCode = String(code || '').trim().toUpperCase();
   const basePath = `${origin || ''}${pathname || '/'}`;

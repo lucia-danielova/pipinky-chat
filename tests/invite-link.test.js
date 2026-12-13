@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from '../src/invite-link.js';
+import {
+  PUBLIC_APP_ORIGIN,
+  PUBLIC_APP_PATHNAME,
+  buildInviteUrl,
+  isLocalOrAppOrigin,
+  parseInviteFromLocation,
+  parseInviteInput,
+  resolvePublicShareBase,
+} from '../src/invite-link.js';
 import { createLocalSupabaseClient } from '../src/local-supabase.js';
 
 test('buildInviteUrl puts code and encoded password in hash fragment only', () => {
@@ -58,6 +66,32 @@ test('buildInviteUrl and parseInviteFromLocation preserve optional title and inv
   assert.equal(parsed.password, 'pokoj-12');
   assert.equal(parsed.title, 'Rodičovská dohoda');
   assert.equal(parsed.inviter, 'Lucia');
+});
+
+test('resolvePublicShareBase replaces Capacitor/localhost origins with public web URL', () => {
+  assert.equal(isLocalOrAppOrigin('https://localhost'), true);
+  assert.equal(isLocalOrAppOrigin('http://localhost:3000'), true);
+  assert.equal(isLocalOrAppOrigin('capacitor://localhost'), true);
+  assert.equal(isLocalOrAppOrigin('https://lucia-danielova.github.io'), false);
+
+  assert.deepEqual(resolvePublicShareBase('https://localhost', '/'), {
+    origin: PUBLIC_APP_ORIGIN,
+    pathname: PUBLIC_APP_PATHNAME,
+  });
+  assert.deepEqual(resolvePublicShareBase('http://127.0.0.1:3000', '/'), {
+    origin: PUBLIC_APP_ORIGIN,
+    pathname: PUBLIC_APP_PATHNAME,
+  });
+  assert.deepEqual(resolvePublicShareBase('https://lucia-danielova.github.io', '/pipinky-chat/'), {
+    origin: 'https://lucia-danielova.github.io',
+    pathname: '/pipinky-chat/',
+  });
+  assert.deepEqual(
+    resolvePublicShareBase('https://localhost', '/', {
+      publicBaseUrl: 'https://mediator.example/app/',
+    }),
+    { origin: 'https://mediator.example', pathname: '/app/' },
+  );
 });
 
 test('end-to-end: create new chat, generate shareable link, join via link, and exchange messages', async () => {

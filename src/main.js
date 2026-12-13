@@ -1,5 +1,10 @@
 import { createFirebaseClient } from './firebase-backend.js';
-import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from './invite-link.js';
+import {
+  buildInviteUrl,
+  parseInviteFromLocation,
+  parseInviteInput,
+  resolvePublicShareBase,
+} from './invite-link.js';
 import { parseMediatorError } from './mediator-error.js';
 import { playPing, registerServiceWorker, shouldNotify, showSystemNotification } from './notify.js';
 import {
@@ -3840,7 +3845,10 @@ async function writeClipboardText(text) {
 
 function currentShareUrl(password) {
   if (!currentCase) return '';
-  return buildInviteUrl(window.location.origin, window.location.pathname, currentCase.case_code, password, {
+  const base = resolvePublicShareBase(window.location.origin, window.location.pathname, {
+    publicBaseUrl: import.meta.env?.VITE_PUBLIC_APP_URL,
+  });
+  return buildInviteUrl(base.origin, base.pathname, currentCase.case_code, password, {
     title: currentCase.title,
     inviter: currentParticipant,
   });
