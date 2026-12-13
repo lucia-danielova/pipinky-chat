@@ -1,5 +1,15 @@
 /* ===== WHATSAPP-STYLE CHATS HOME SCREEN (when signed in) ===== */
 
+#login-view[data-auth='in'] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 16px;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
 #login-view[data-auth='in'] .login-showcase {
   display: none;
 }
@@ -7,22 +17,29 @@
 #login-view[data-auth='in'] .login-stage {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
+  width: 100%;
   max-width: 680px;
-  min-height: 100dvh;
-  padding: 20px 16px;
+  min-width: 0;
+  min-height: calc(100dvh - 32px);
+  padding: 0;
   margin: 0 auto;
   gap: 10px;
 }
 
 #login-view[data-auth='in'] .lobby-column {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
 }
 
 #login-view[data-auth='in'] .lobby-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -41,15 +58,21 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 0;
 }
 
 /* Top bar */
 .wa-home-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
+  width: 100%;
+  max-width: 100%;
   padding: 14px 18px;
   background: linear-gradient(115deg, #f05d74 0%, #c25a9a 48%, #7263a2 100%);
   color: #ffffff;
@@ -60,6 +83,7 @@
   display: flex;
   align-items: center;
   gap: 11px;
+  flex: 1 1 160px;
   min-width: 0;
 }
 
@@ -100,6 +124,7 @@
 
 .wa-home-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
@@ -373,7 +398,11 @@
 }
 
 @media (max-width: 640px) {
+  #login-view[data-auth='in'] {
+    padding: 0;
+  }
   #login-view[data-auth='in'] .login-stage {
+    min-height: 100dvh;
     padding: 0;
     gap: 0;
   }
@@ -381,6 +410,9 @@
     border-radius: 0;
     min-height: 100dvh;
     box-shadow: none;
+  }
+  .wa-chats-panel {
+    min-height: 0;
   }
   #login-view[data-auth='in'] .lobby-footnote {
     padding: 10px 14px 16px;
