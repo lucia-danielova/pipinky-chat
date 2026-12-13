@@ -2,7 +2,9 @@
 	"appId": "com.pipinky.chat",
 	"appName": "Mediačný priestor",
 	"webDir": "dist",
-	"androidScheme": "https",
+	"server": {
+		"androidScheme": "https"
+	},
 	"plugins": {
 		"FirebaseAuthentication": {
 			"skipNativeAuth": true,
