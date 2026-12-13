@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createRateLimiter } from './server-lib/rate-limit.js';
+import { loadKnowledgeBase, selectRelevantKnowledge } from './server-lib/knowledge.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,6 +34,9 @@ const ALLOWED_ORIGINS = new Set([
 const MEDIATOR_MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
 
 const rateLimiter = createRateLimiter();
+const knowledgeDir = path.resolve(__dirname, 'knowledge');
+const knowledgeChunks = loadKnowledgeBase(knowledgeDir);
+console.log(`[knowledge] Loaded ${knowledgeChunks.length} sections from ${knowledgeDir}`);
 
 interface IncomingMessage {
   sender_name?: unknown;
@@ -128,6 +132,7 @@ function buildSystemInstruction(action: string, mode: string): string {
     modeInstructions[mode] || modeInstructions.auto,
     'Všetky výstupy píš prirodzenou, zdvorilou slovenčinou (vykanie).',
     'Udržuj summary stručné a prehľadné (2 až 4 vety).',
+    'Ak sú priložené odborné metodické podklady, prirodzene aplikuj ich psychologické a mediačné postupy v praxi bez akademického žargónu a bez menovania interných súborov.',
     'Ak sa v rozhovore objaví násilie, vyhrážanie, nátlak alebo ohrozenie bezpečia, nastav safety_alert na true, pace_status na "slow_down" a v summary odporuč prerušenie rozhovoru a tiesňovú pomoc.',
     'V poli agreement_proposal vráť prázdny reťazec "", ak teraz dohodu nenavrhuješ.',
   ].join(' ');
@@ -446,12 +451,22 @@ async function startServer() {
       ? messages.map((m) => `${m.isMediator ? '[Mediátor]' : m.sender}: ${m.text}`).join('\n')
       : '(Zatiaľ bez správ v konverzácii)';
 
+    const knowledgeQuery = [title, transcript, userQuestion, draftMessage, transcriptText]
+      .filter(Boolean)
+      .join('\n');
+    const knowledgeContext = selectRelevantKnowledge(knowledgeChunks, {
+      queryText: knowledgeQuery,
+      mode,
+      action,
+    }).formatted;
+
     const promptLines =
       action === 'analyze_transcript'
         ? [
             'Skopírovaný rozhovor na nestrannú mediačnú analýzu:',
             transcriptText,
             ...(userQuestion ? ['', `Osobitná otázka alebo cieľ používateľa: ${userQuestion}`] : []),
+            ...(knowledgeContext ? ['', knowledgeContext] : []),
           ]
         : [
             `Téma rozhovoru: ${title}`,
@@ -466,6 +481,7 @@ async function startServer() {
               : userQuestion
                 ? ['', `Priama otázka pre mediátora: ${userQuestion}`]
                 : []),
+            ...(knowledgeContext ? ['', knowledgeContext] : []),
           ];
 
     rateLimiter.mark(uid, action);
