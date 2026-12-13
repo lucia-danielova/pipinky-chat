@@ -1,4 +1,5 @@
 import { sanitizeAttachmentStructuredData } from './attachments.js';
+import { formatPauseAnnouncement, sanitizeReactionStructuredData } from './conflict-tools.js';
 import { sanitizeVoiceStructuredData } from './voice.js';
 
 const STORAGE_KEY = 'mediation-local-db-v1';
@@ -671,7 +672,7 @@ export function createLocalSupabaseClient() {
           case_id: caseId,
           sender_id: null,
           sender_name: 'Systém',
-          message: `${member.participant_name} si dáva krátku prestávku (${minutes} min), aby si utriedil(a) myšlienky.`,
+          message: formatPauseAnnouncement(member.participant_name, minutes),
           is_mediator: false,
           message_type: 'system',
           structured_data: null,
@@ -863,7 +864,8 @@ export function createLocalSupabaseClient() {
 
           const validatedStructured = payload.structured_data
             ? sanitizeVoiceStructuredData(payload.structured_data) ||
-              sanitizeAttachmentStructuredData(payload.structured_data)
+              sanitizeAttachmentStructuredData(payload.structured_data) ||
+              sanitizeReactionStructuredData(payload.structured_data)
             : null;
           if (payload.structured_data && !validatedStructured) {
             return { data: null, error: buildError('Príloha je príliš veľká alebo má nepodporovaný formát.') };

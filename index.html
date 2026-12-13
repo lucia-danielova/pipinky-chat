@@ -153,6 +153,17 @@
                   </div>
 
                   <form id="create-room-form" class="lobby-form">
+                    <div class="scenario-picker-block">
+                      <span class="scenario-picker-label">Vyber situáciu (rýchly štart)</span>
+                      <div id="scenario-template-picker" class="scenario-grid" role="radiogroup" aria-label="Šablóny situácií">
+                        <button type="button" class="scenario-chip" data-scenario="parenting" aria-checked="false">👨‍👩‍👧 Rodičovská dohoda &amp; deti</button>
+                        <button type="button" class="scenario-chip" data-scenario="finance" aria-checked="false">💶 Financie a náklady</button>
+                        <button type="button" class="scenario-chip" data-scenario="relationship" aria-checked="false">💬 Partnerstvo &amp; hranice</button>
+                        <button type="button" class="scenario-chip" data-scenario="work_neighbor" aria-checked="false">🤝 Práca / susedský spor</button>
+                        <button type="button" class="scenario-chip is-selected" data-scenario="custom" aria-checked="true">✏️ Vlastná téma</button>
+                      </div>
+                    </div>
+
                     <div class="field">
                       <label for="create-title">Názov <span class="optional-tag">(nepovinné)</span></label>
                       <input id="create-title" type="text" maxlength="100" placeholder="Napr. Domácnosť" />
@@ -329,7 +340,7 @@
         </div>
       </section>
 
-      <section id="chat-view" class="chat-view" data-mood="default" data-pro="false" data-stickers="on" aria-label="Mediačný priestor" hidden>
+      <section id="chat-view" class="chat-view" data-mood="default" data-pro="false" data-stickers="off" aria-label="Mediačný priestor" hidden>
         <div class="mood-accent-line" aria-hidden="true"></div>
         <div class="chat-backdrops" aria-hidden="true">
           <div class="chat-backdrop chat-backdrop-default"></div>
@@ -489,7 +500,11 @@
               <ellipse cx="180" cy="58" rx="148" ry="48" fill="url(#sceneCenterGlow)"/>
               <ellipse class="scene-circle-ring" cx="180" cy="58" rx="142" ry="44" fill="none" stroke="url(#sceneBridgeArc)" stroke-opacity="0.24" stroke-width="1.4" stroke-dasharray="4 5"/>
               <path class="scene-bridge-deck" d="M 62 76 Q 180 28 298 76" fill="none" stroke="url(#sceneBridgeArc)" stroke-width="3.2" stroke-linecap="round"/>
-              <path class="scene-bridge-rail" d="M 76 66 Q 180 22 284 66" fill="none" stroke="url(#sceneBridgeArc)" stroke-opacity="0.42" stroke-width="1.3" stroke-linecap="round"/>
+              <path class="scene-bridge-rail" d="M 76 66 Q 180 22 284 66" fill="none" stroke="url(#sceneBridgeArc)" stroke-opacity="0.34" stroke-width="1.2" stroke-linecap="round"/>
+              <path class="scene-bridge-stone is-lit" data-bridge-stone="1" d="M 62 76 Q 90 54 118 45" fill="none" stroke-linecap="round"/>
+              <path class="scene-bridge-stone" data-bridge-stone="2" d="M 122 44 Q 150 34 176 33" fill="none" stroke-linecap="round"/>
+              <path class="scene-bridge-stone" data-bridge-stone="3" d="M 184 33 Q 210 34 238 44" fill="none" stroke-linecap="round"/>
+              <path class="scene-bridge-stone" data-bridge-stone="4" d="M 242 45 Q 270 54 298 76" fill="none" stroke-linecap="round"/>
               <line x1="108" y1="53" x2="108" y2="62" stroke="url(#sceneBridgeArc)" stroke-opacity="0.34" stroke-width="1.2"/>
               <line x1="142" y1="43" x2="142" y2="52" stroke="url(#sceneBridgeArc)" stroke-opacity="0.34" stroke-width="1.2"/>
               <line x1="218" y1="43" x2="218" y2="52" stroke="url(#sceneBridgeArc)" stroke-opacity="0.34" stroke-width="1.2"/>
@@ -511,7 +526,17 @@
                   <span class="scene-mediator-halo" aria-hidden="true"></span>
                   <img class="scene-mediator-logo" src="./icons/logo-mark.png" alt="" />
                 </button>
-                <span id="scene-mediator-status" class="scene-mediator-status">Mediátor</span>
+                <div class="scene-mediator-meta">
+                  <span id="scene-temp-dot" class="scene-temp-dot" data-temp="green" title="Konštruktívny tón" aria-label="Tón rozhovoru: Konštruktívny tón"></span>
+                  <span id="scene-mediator-status" class="scene-mediator-status">Mediátor</span>
+                </div>
+                <div id="scene-bridge-steps" class="scene-bridge-steps" aria-label="Fáza mosta k dohode">
+                  <span class="bridge-stone-pip is-lit" data-bridge-pip="1"></span>
+                  <span class="bridge-stone-pip" data-bridge-pip="2"></span>
+                  <span class="bridge-stone-pip" data-bridge-pip="3"></span>
+                  <span class="bridge-stone-pip" data-bridge-pip="4"></span>
+                  <span id="scene-bridge-phase-label" class="bridge-phase-label">1. Pohľady</span>
+                </div>
               </div>
 
               <div id="scene-seat-self" class="scene-seat scene-seat-self">
@@ -529,6 +554,14 @@
 
             <div id="scene-extra-participants" class="scene-extra-participants" hidden></div>
           </section>
+
+          <div id="mediator-nudge-bar" class="mediator-nudge-bar" role="status" hidden>
+            <span class="mediator-nudge-text">Vnímam, že táto téma je citlivá. Chceš pozvať Mediátora na upokojenie?</span>
+            <div class="mediator-nudge-actions">
+              <button id="mediator-nudge-accept" class="button button-primary button-sm" type="button">Pozvať Mediátora</button>
+              <button id="mediator-nudge-dismiss" class="icon-button button-sm" type="button" aria-label="Skryť návrh">×</button>
+            </div>
+          </div>
 
           <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
 
@@ -674,6 +707,16 @@
             </div>
           </div>
 
+          <div id="tone-compass-bar" class="tone-compass-bar" hidden>
+            <span id="tone-compass-pill" class="tone-compass-pill" data-tone="calm">Vecná</span>
+            <span id="tone-compass-hint" class="tone-compass-hint">Pokojný a zrozumiteľný tón</span>
+            <div class="tone-compass-actions">
+              <button id="compass-soften-btn" class="compass-action-btn" type="button" hidden>✨ Zjemniť tón</button>
+              <button id="compass-split-btn" class="compass-action-btn" type="button" hidden>Rozdeliť na 3 body</button>
+              <button id="compass-undo-btn" class="compass-action-btn" type="button" hidden>↶ Späť</button>
+            </div>
+          </div>
+
           <form id="message-form" class="message-form">
             <button id="attach-button" class="composer-plus-btn" type="button" title="Priložiť obrázok alebo dokument" aria-label="Priložiť obrázok alebo dokument" aria-expanded="false" aria-controls="attach-menu">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -690,6 +733,7 @@
             </button>
             <label class="sr-only" for="message-input">Vaša správa</label>
             <textarea id="message-input" name="message" rows="1" maxlength="2000" placeholder="Napíš správu…"></textarea>
+            <button id="soften-tone-button" class="composer-soften-btn" type="button" title="Zjemniť tón správy pred odoslaním" aria-label="Zjemniť tón správy pred odoslaním" hidden>✨</button>
             <button id="voice-button" class="composer-voice-btn" type="button" title="Nahrať hlasovú správu" aria-label="Nahrať hlasovú správu">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -711,10 +755,10 @@
               </svg>
               <span class="mediator-label">Zavolať mediátora</span>
             </button>
-            <div class="mediator-tools pro-only">
-              <label for="mediator-mode-select">Režim</label>
-              <select id="mediator-mode-select">
-                <option value="auto" selected>Automaticky</option>
+            <div class="mediator-tools">
+              <label class="sr-only" for="mediator-mode-select">Režim mediátora</label>
+              <select id="mediator-mode-select" aria-label="Režim mediátora">
+                <option value="auto" selected>Režim: Auto</option>
                 <option value="facilitate">Facilitovať</option>
                 <option value="reframe">Preformulovať</option>
                 <option value="needs">Potreby</option>
@@ -722,7 +766,7 @@
                 <option value="agreement">Dohoda</option>
               </select>
             </div>
-            <button id="coach-button" class="button button-quiet" type="button"><span class="coach-label">Súkromný kouč</span></button>
+            <button id="coach-button" class="button button-quiet" type="button"><span class="coach-label">Kouč</span></button>
           </div>
           <div class="dock-safety-footer">
             <button id="crisis-card-button" class="button-sos-subtle" type="button" title="Tiesňová karta a súkromná podpora">
@@ -785,7 +829,7 @@
         <p id="timeout-countdown" class="timeout-countdown" aria-live="off">01:00</p>
         <p id="timeout-hint" class="timeout-hint">Táto prestávka je viditeľná iba vám.</p>
         <div class="timeout-actions">
-          <button id="timeout-notify" class="button button-outline" type="button">Oznámiť prestávku v chate</button>
+          <button id="timeout-notify" class="button button-outline" type="button">Oznámiť: Potrebujem 1 minútu na vydýchnutie</button>
           <button id="timeout-close" class="button button-primary" type="button">Ukončiť prestávku</button>
         </div>
       </section>

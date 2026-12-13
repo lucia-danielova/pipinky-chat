@@ -1,4 +1,5 @@
 import { isDefaultAttachmentLabel, parseAttachmentMessage } from './attachments.js';
+import { parseReactionMessage } from './conflict-tools.js';
 import { parseStickerMessage } from './stickers.js';
 import { parseVoiceMessage } from './voice.js';
 
@@ -80,7 +81,7 @@ export function buildSceneStageModel({
   const extraNames = otherNames.slice(1);
 
   const sortedMessages = [...(Array.isArray(messages) ? messages : [])]
-    .filter((msg) => msg && msg.message_type !== 'system')
+    .filter((msg) => msg && msg.message_type !== 'system' && !parseReactionMessage(msg))
     .sort((a, b) => Number(a.id) - Number(b.id));
 
   let latestSelfMsg = null;

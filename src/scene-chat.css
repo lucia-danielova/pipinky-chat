@@ -503,3 +503,429 @@
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   BALIK 1: SCENARIO TEMPLATES, 4-STONE BRIDGE, SEMAPHORE, COMPASS & REACTIONS
+   ========================================================================== */
+
+/* Situation Templates in Create Chat */
+.scenario-picker-block {
+  display: grid;
+  gap: 8px;
+}
+
+.scenario-picker-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.scenario-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  transition: border-color 0.16s, background-color 0.16s, color 0.16s, transform 0.14s;
+}
+
+.scenario-chip:hover {
+  border-color: var(--accent-1, var(--coral));
+  transform: translateY(-1px);
+}
+
+.scenario-chip.is-selected,
+.scenario-chip[aria-checked='true'] {
+  border-color: var(--accent-1, var(--coral));
+  background: var(--coral-soft);
+  color: var(--accent-1, var(--coral-hover));
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+/* 4-stone Bridge SVG & Progress Pips */
+.scene-bridge-stone {
+  stroke: rgba(140, 130, 150, 0.28);
+  stroke-width: 4.5;
+  transition: stroke 0.35s ease, filter 0.35s ease, stroke-width 0.35s ease;
+}
+
+.scene-bridge-stone.is-lit {
+  stroke: var(--accent-1, #1b5c78);
+  stroke-width: 5.2;
+  filter: drop-shadow(0 0 4px rgba(43, 140, 166, 0.45));
+}
+
+.scene-mediator-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.scene-temp-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.scene-temp-dot[data-temp='green'] {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+}
+
+.scene-temp-dot[data-temp='orange'] {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.24);
+}
+
+.scene-temp-dot[data-temp='red'] {
+  background: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.26);
+}
+
+.scene-bridge-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 1px;
+}
+
+.bridge-stone-pip {
+  width: 11px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(140, 135, 150, 0.28);
+  transition: background-color 0.25s ease, transform 0.25s ease;
+}
+
+.bridge-stone-pip.is-lit {
+  background: var(--accent-1, #1b5c78);
+}
+
+.bridge-phase-label {
+  margin-left: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.scene-seat-other.is-pausing .scene-live-bubble {
+  background: rgba(230, 247, 245, 0.96);
+  border-color: rgba(42, 167, 155, 0.45);
+  color: #134e4a;
+  font-weight: 700;
+}
+
+/* Red-zone Gentle Mediator Nudge Bar */
+.mediator-nudge-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  background: rgba(255, 248, 235, 0.94);
+  color: #5c3b09;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.14);
+}
+
+.mediator-nudge-bar[hidden] {
+  display: none !important;
+}
+
+.mediator-nudge-text {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.mediator-nudge-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+/* Tone Compass & Inline Soften Button */
+.tone-compass-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 5px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 11.5px;
+}
+
+.tone-compass-bar[hidden] {
+  display: none !important;
+}
+
+.tone-compass-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.tone-compass-pill[data-tone='calm'] {
+  background: rgba(34, 197, 94, 0.15);
+  color: #15803d;
+}
+
+.tone-compass-pill[data-tone='vulnerable'] {
+  background: rgba(59, 130, 246, 0.15);
+  color: #1d4ed8;
+}
+
+.tone-compass-pill[data-tone='defensive'] {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.tone-compass-pill[data-tone='sharp'] {
+  background: rgba(239, 68, 68, 0.16);
+  color: #b91c1c;
+}
+
+.tone-compass-hint {
+  color: var(--muted);
+  font-weight: 500;
+  min-width: 0;
+  flex: 1 1 110px;
+}
+
+.tone-compass-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.compass-action-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-1, var(--coral));
+  background: var(--coral-soft);
+  color: var(--accent-1, var(--coral-hover));
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.compass-action-btn[hidden] {
+  display: none !important;
+}
+
+.composer-soften-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--lavender-border);
+  background: var(--lavender-soft);
+  color: var(--accent-1, var(--lavender-hover));
+  font-size: 15px;
+  line-height: 1;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.composer-soften-btn:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+
+.composer-soften-btn[hidden] {
+  display: none !important;
+}
+
+/* Unified Compact Mediator Dock Bar */
+.mediator-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.mediator-actions .button-mediator {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: 13px !important;
+  white-space: nowrap;
+}
+
+.mediator-actions .mediator-tools {
+  display: flex !important;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.mediator-actions #mediator-mode-select {
+  min-height: 38px;
+  max-width: 116px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mediator-actions #coach-button {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* Message Quick Reactions, Neutrality Check & Older Message Cooling */
+.message-row.is-older {
+  opacity: 0.76;
+  transition: opacity 0.2s ease;
+}
+
+.message-row.is-older:hover,
+.message-row.is-older:focus-within {
+  opacity: 1;
+}
+
+.message-reactions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.reaction-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(23, 134, 102, 0.12);
+  border: 1px solid rgba(23, 134, 102, 0.26);
+  color: #126b51;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.reaction-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.reaction-btn:hover:not(:disabled) {
+  border-color: var(--accent-1, var(--coral));
+  color: var(--text-strong);
+}
+
+.reaction-btn.is-active {
+  background: rgba(23, 134, 102, 0.14);
+  border-color: rgba(23, 134, 102, 0.45);
+  color: #126b51;
+  font-weight: 700;
+}
+
+.mediator-neutrality-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.mediator-neutrality-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(108, 95, 103, 0.24);
+  background: rgba(255, 255, 255, 0.56);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mediator-neutrality-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text-strong);
+}
+
+@media (max-width: 640px) {
+  .scenario-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bridge-phase-label {
+    display: none;
+  }
+
+  .mediator-nudge-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .mediator-actions {
+    flex-wrap: nowrap !important;
+    gap: 5px;
+  }
+
+  .mediator-actions .button-mediator {
+    min-height: 36px;
+    padding: 0 9px;
+    font-size: 12px !important;
+  }
+
+  .mediator-actions #mediator-mode-select {
+    min-height: 36px;
+    max-width: 98px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .mediator-actions #coach-button {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  .composer-soften-btn {
+    width: 32px;
+    height: 32px;
+  }
+}
+

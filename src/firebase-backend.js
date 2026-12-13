@@ -26,6 +26,7 @@ import { Capacitor } from '@capacitor/core';
 import firebaseConfig from '../firebase-applet-config.json';
 import { describeStickerMessage } from './stickers.js';
 import { sanitizeAttachmentStructuredData } from './attachments.js';
+import { formatPauseAnnouncement, sanitizeReactionStructuredData } from './conflict-tools.js';
 import { sanitizeVoiceStructuredData } from './voice.js';
 
 const app = initializeApp(firebaseConfig);
@@ -831,7 +832,7 @@ export function createFirebaseClient() {
           authorUid: user.id,
           senderId: null,
           senderName: 'Systém',
-          message: `${participantName} si dáva krátku prestávku (${minutes} min), aby si utriedil(a) myšlienky.`,
+          message: formatPauseAnnouncement(participantName, minutes),
           isMediator: false,
           messageType: 'system',
           agreementId: null,
@@ -1069,7 +1070,8 @@ export function createFirebaseClient() {
 
           const validatedStructured = payload.structured_data
             ? sanitizeVoiceStructuredData(payload.structured_data) ||
-              sanitizeAttachmentStructuredData(payload.structured_data)
+              sanitizeAttachmentStructuredData(payload.structured_data) ||
+              sanitizeReactionStructuredData(payload.structured_data)
             : null;
           if (payload.structured_data && !validatedStructured) {
             return { data: null, error: buildError('Príloha je príliš veľká alebo má nepodporovaný formát.') };
