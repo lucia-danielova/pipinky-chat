@@ -10,6 +10,17 @@ import {
 } from './push.js';
 import { loadProfile, resolveProfileDisplay, saveProfile } from './profile.js';
 import {
+  MAX_ATTACHMENT_DATA_URL_LENGTH,
+  MAX_DOCUMENT_BYTES,
+  dataUrlToBlob,
+  encodeAttachmentLabel,
+  formatFileSize,
+  isAllowedDocumentFile,
+  isDefaultAttachmentLabel,
+  parseAttachmentMessage,
+  sanitizeFileName,
+} from './attachments.js';
+import {
   canRestoreSessionCase,
   clearLegacyRecentCases,
   clearRecentCasesForUser,
@@ -184,6 +195,7 @@ const agreementDialog = $('#agreement-dialog');
 const exportDialog = $('#export-dialog');
 const deleteDialog = $('#delete-dialog');
 const analyzeDialog = $('#analyze-dialog');
+const imagePreviewDialog = $('#image-preview-dialog');
 const stickerDrawer = $('#sticker-drawer');
 const stickerButton = $('#sticker-button');
 const modeSelect = $('#mediator-mode-select');
@@ -235,6 +247,8 @@ let voiceTimerInterval;
 let voiceSending = false;
 let voiceAction = 'cancel';
 let activeVoicePlayer = null;
+let pendingAttachment = null;
+let previewImageData = null;
 const onlineParticipants = new Set();
 const messages = new Map();
 const agreements = new Map();
@@ -1001,7 +1015,12 @@ function renderMessage(message) {
   const data = message.structured_data;
   const voiceData =
     !message.is_mediator && message.message_type === 'chat' ? parseVoiceMessage(message) : null;
-  const structured = !voiceData && data && typeof data === 'object' && !Array.isArray(data);
+  const attachmentData =
+    !message.is_mediator && message.message_type === 'chat' && !voiceData
+      ? parseAttachmentMessage(message)
+      : null;
+  const structured =
+    !voiceData && !attachmentData && data && typeof data === 'object' && !Array.isArray(data);
   const isMediatorCard =
     message.is_mediator || message.message_type === 'mediator' || message.message_type === 'agreement' || structured;
   const isAiMediator = message.is_mediator || message.message_type === 'mediator' || structured;
@@ -1053,6 +1072,12 @@ function renderMessage(message) {
 
   if (voiceData) {
     article.append(meta, createVoiceBubble(voiceData));
+    row.append(createMessageAvatar(message.sender_name, isAiMediator), article);
+    return row;
+  }
+
+  if (attachmentData) {
+    article.append(meta, createAttachmentBubble(attachmentData, message.message));
     row.append(createMessageAvatar(message.sender_name, isAiMediator), article);
     return row;
   }
@@ -1429,13 +1454,16 @@ async function closeCase() {
   if (inviteLabel) inviteLabel.textContent = 'Pozvať';
   const inlineBar = $('#inline-share-bar');
   if (inlineBar) inlineBar.hidden = true;
-  for (const dialog of [inviteDialog, agreementDialog, exportDialog, deleteDialog, analyzeDialog]) {
+  for (const dialog of [inviteDialog, agreementDialog, exportDialog, deleteDialog, analyzeDialog, imagePreviewDialog]) {
     if (dialog?.open) dialog.close();
   }
+  previewImageData = null;
   safeStorageRemove(sessionStorage, sessionCaseKey);
   closeCoach();
   closeMemoryPanel();
   closeStickerDrawer();
+  closeAttachMenu();
+  clearPendingAttachment();
   if (!timeoutOverlay.hidden) closeTimeout();
   const stopping = stopListening();
   messages.clear();
@@ -2112,9 +2140,13 @@ $('#message-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   clearMessage(chatError);
   clearMessage(chatNotice);
+  closeAttachMenu();
   const message = messageInput.value.trim();
-  if (!message || !currentCase || !currentUser) return;
-  const mentionsMediator = /@(mediator|mediátor|ai)\b/i.test(message);
+  const attachment = pendingAttachment;
+  if ((!message && !attachment) || !currentCase || !currentUser) return;
+  const textToSend =
+    message || encodeAttachmentLabel({ kind: attachment.kind, fileName: attachment.file_name });
+  const mentionsMediator = message ? /@(mediator|mediátor|ai)\b/i.test(message) : false;
   const userQuestion = mentionsMediator
     ? message.replace(/@(mediator|mediátor|ai)\b/gi, '').trim() || message
     : '';
@@ -2129,15 +2161,17 @@ $('#message-form').addEventListener('submit', async (event) => {
     const { error } = await supabase.from('chat_messages').insert({
       case_id: currentCase.id,
       sender_id: currentUser.id,
-      message,
+      message: textToSend,
+      ...(attachment ? { structured_data: attachment } : {}),
     });
     if (error) throw error;
-    void notifyCasePush(currentCase.id, currentParticipant || 'Účastník', message);
+    void notifyCasePush(currentCase.id, currentParticipant || 'Účastník', textToSend);
     if (version !== caseVersion) return;
     if (messageInput.value.trim() === message) {
       messageInput.value = '';
       messageInput.style.height = '42px';
     }
+    if (attachment) clearPendingAttachment();
     await Promise.all([loadCaseData(currentCase.id, version), refreshCase()]);
     if (version !== caseVersion) return;
     if (mentionsMediator) await mediate(userQuestion);
@@ -2147,6 +2181,288 @@ $('#message-form').addEventListener('submit', async (event) => {
     button.disabled = false;
     if (version === caseVersion) messageInput.focus();
   }
+});
+
+function downloadDataUrl(dataUrl, fileName = 'subor') {
+  const blob = dataUrlToBlob(dataUrl);
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = sanitizeFileName(fileName, 'subor');
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+}
+
+function openImagePreview(attachmentData) {
+  if (!imagePreviewDialog || !attachmentData?.data_url) return;
+  previewImageData = attachmentData;
+  const titleEl = $('#image-preview-title');
+  const fullImg = $('#image-preview-full');
+  if (titleEl) titleEl.textContent = attachmentData.file_name || 'Obrázok';
+  if (fullImg) {
+    fullImg.src = attachmentData.data_url;
+    fullImg.alt = attachmentData.file_name || 'Obrázok';
+  }
+  if (!imagePreviewDialog.open) imagePreviewDialog.showModal();
+}
+
+function createAttachmentBubble(attachmentData, messageText) {
+  const container = document.createElement('div');
+  if (attachmentData.kind === 'image') {
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-image-wrap';
+    const img = document.createElement('img');
+    img.className = 'chat-image-thumb';
+    img.src = attachmentData.data_url;
+    img.alt = attachmentData.file_name || 'Obrázok';
+    img.loading = 'lazy';
+    img.addEventListener('click', () => {
+      openImagePreview(attachmentData);
+    });
+    wrap.append(img);
+    container.append(wrap);
+  } else {
+    const card = document.createElement('div');
+    card.className = 'chat-file-card';
+
+    const icon = document.createElement('span');
+    icon.className = 'chat-file-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = '📄';
+
+    const info = document.createElement('div');
+    info.className = 'chat-file-info';
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = attachmentData.file_name || 'Dokument';
+    const sizeEl = document.createElement('span');
+    sizeEl.textContent = formatFileSize(attachmentData.size_bytes);
+    info.append(nameEl, sizeEl);
+
+    const downloadBtn = document.createElement('button');
+    downloadBtn.type = 'button';
+    downloadBtn.className = 'chat-file-download';
+    downloadBtn.textContent = 'Stiahnuť';
+    downloadBtn.addEventListener('click', () => {
+      downloadDataUrl(attachmentData.data_url, attachmentData.file_name);
+    });
+
+    card.append(icon, info, downloadBtn);
+    container.append(card);
+  }
+
+  if (messageText && !isDefaultAttachmentLabel(messageText, attachmentData)) {
+    const caption = document.createElement('p');
+    caption.className = 'message-body chat-attachment-caption';
+    caption.textContent = messageText;
+    container.append(caption);
+  }
+  return container;
+}
+
+function closeAttachMenu() {
+  const menu = $('#attach-menu');
+  const btn = $('#attach-button');
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function setPendingAttachment(att) {
+  pendingAttachment = att;
+  const bar = $('#attachment-preview-bar');
+  const thumb = $('#attachment-preview-thumb');
+  const icon = $('#attachment-preview-icon');
+  const nameEl = $('#attachment-preview-name');
+  const sizeEl = $('#attachment-preview-size');
+  if (!bar) return;
+  if (!att) {
+    bar.hidden = true;
+    if (thumb) {
+      thumb.hidden = true;
+      thumb.removeAttribute('src');
+    }
+    if (icon) icon.hidden = true;
+    if (nameEl) nameEl.textContent = '';
+    if (sizeEl) sizeEl.textContent = '';
+    return;
+  }
+  if (att.kind === 'image') {
+    if (thumb) {
+      thumb.src = att.data_url;
+      thumb.hidden = false;
+    }
+    if (icon) icon.hidden = true;
+  } else {
+    if (thumb) {
+      thumb.hidden = true;
+      thumb.removeAttribute('src');
+    }
+    if (icon) icon.hidden = false;
+  }
+  if (nameEl) nameEl.textContent = att.file_name;
+  if (sizeEl) sizeEl.textContent = formatFileSize(att.size_bytes);
+  bar.hidden = false;
+}
+
+function clearPendingAttachment() {
+  setPendingAttachment(null);
+}
+
+function prepareImageAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Obrázok sa nepodarilo načítať.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Nepodporovaný formát obrázka. Použi PNG, JPG alebo WebP.'));
+      img.onload = () => {
+        const passes = [
+          { maxDim: 1400, quality: 0.82 },
+          { maxDim: 1200, quality: 0.72 },
+          { maxDim: 960, quality: 0.62 },
+        ];
+        for (const { maxDim, quality } of passes) {
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const width = Math.max(1, Math.round((img.width || 1) * scale));
+          const height = Math.max(1, Math.round((img.height || 1) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Obrázok sa nepodarilo spracovať.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          if (dataUrl.length <= MAX_ATTACHMENT_DATA_URL_LENGTH) {
+            resolve({
+              kind: 'image',
+              data_url: dataUrl,
+              file_name: sanitizeFileName(file?.name, 'screenshot.jpg'),
+              mime_type: 'image/jpeg',
+              width,
+              height,
+              size_bytes: Math.round(dataUrl.length * 0.75),
+            });
+            return;
+          }
+        }
+        reject(new Error('Obrázok je príliš veľký aj po zmenšení. Skús menší výrez.'));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareDocumentAttachment(file) {
+  if (!file) throw new Error('Nevybral(a) si žiadny súbor.');
+  if (!isAllowedDocumentFile(file.name, file.type)) {
+    throw new Error('Podporované sú len dokumenty PDF, Word, Excel, TXT, CSV, ODT alebo RTF.');
+  }
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    throw new Error('Dokument je príliš veľký (max. 500 KB). Skús ho zmenšiť alebo poslať ako screenshot.');
+  }
+  const dataUrl = await blobToDataUrl(file);
+  if (dataUrl.length > MAX_ATTACHMENT_DATA_URL_LENGTH) {
+    throw new Error('Dokument je príliš veľký na odoslanie do chatu.');
+  }
+  return {
+    kind: 'file',
+    data_url: dataUrl,
+    file_name: sanitizeFileName(file.name, 'dokument'),
+    mime_type: file.type || 'application/octet-stream',
+    size_bytes: file.size,
+  };
+}
+
+$('#attach-button')?.addEventListener('click', () => {
+  const menu = $('#attach-menu');
+  const btn = $('#attach-button');
+  if (!menu || !btn) return;
+  const opening = menu.hidden;
+  if (opening) {
+    closeStickerDrawer();
+    closeCoach();
+  }
+  menu.hidden = !opening;
+  btn.setAttribute('aria-expanded', String(opening));
+});
+
+$('#attach-image-option')?.addEventListener('click', () => {
+  closeAttachMenu();
+  $('#attach-image-input')?.click();
+});
+
+$('#attach-file-option')?.addEventListener('click', () => {
+  closeAttachMenu();
+  $('#attach-file-input')?.click();
+});
+
+$('#attach-image-input')?.addEventListener('change', async (event) => {
+  const input = event.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+  clearMessage(chatError);
+  try {
+    const prepared = await prepareImageAttachment(file);
+    setPendingAttachment(prepared);
+    messageInput.focus();
+  } catch (error) {
+    showError(chatError, error);
+  } finally {
+    input.value = '';
+  }
+});
+
+$('#attach-file-input')?.addEventListener('change', async (event) => {
+  const input = event.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+  clearMessage(chatError);
+  try {
+    const prepared = await prepareDocumentAttachment(file);
+    setPendingAttachment(prepared);
+    messageInput.focus();
+  } catch (error) {
+    showError(chatError, error);
+  } finally {
+    input.value = '';
+  }
+});
+
+$('#attachment-preview-remove')?.addEventListener('click', () => {
+  clearPendingAttachment();
+  messageInput.focus();
+});
+
+messageInput.addEventListener('paste', async (event) => {
+  const items = [...(event.clipboardData?.items || [])];
+  const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'));
+  if (!imageItem) return;
+  const file = imageItem.getAsFile();
+  if (!file) return;
+  event.preventDefault();
+  clearMessage(chatError);
+  try {
+    const prepared = await prepareImageAttachment(file);
+    setPendingAttachment(prepared);
+  } catch (error) {
+    showError(chatError, error);
+  }
+});
+
+$('#image-preview-close')?.addEventListener('click', () => {
+  imagePreviewDialog?.close();
+});
+
+$('#image-preview-download')?.addEventListener('click', () => {
+  if (!previewImageData?.data_url) return;
+  downloadDataUrl(previewImageData.data_url, previewImageData.file_name);
+});
+
+imagePreviewDialog?.addEventListener('click', (event) => {
+  if (event.target === imagePreviewDialog) imagePreviewDialog.close();
 });
 
 messageInput.addEventListener('keydown', (event) => {
@@ -2741,6 +3057,7 @@ $('#memory-close').addEventListener('click', closeMemoryPanel);
 
 /* Custom Agreement Proposal */
 $('#propose-agreement-button').addEventListener('click', () => {
+  closeAttachMenu();
   if (!currentCase) return;
   $('#agreement-form').reset();
   clearMessage($('#agreement-error'));
@@ -3713,12 +4030,27 @@ document.addEventListener('click', (event) => {
   ) {
     closeStickerDrawer();
   }
+  const attachMenu = $('#attach-menu');
+  const attachBtn = $('#attach-button');
+  if (
+    attachMenu &&
+    !attachMenu.hidden &&
+    !attachMenu.contains(event.target) &&
+    !attachBtn?.contains(event.target)
+  ) {
+    closeAttachMenu();
+  }
 });
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && stickerDrawer && !stickerDrawer.hidden) {
     closeStickerDrawer();
     stickerButton?.focus();
+  }
+  const attachMenu = $('#attach-menu');
+  if (event.key === 'Escape' && attachMenu && !attachMenu.hidden) {
+    closeAttachMenu();
+    $('#attach-button')?.focus();
   }
 });
 

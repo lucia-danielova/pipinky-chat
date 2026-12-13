@@ -25,6 +25,7 @@ import {
 import { Capacitor } from '@capacitor/core';
 import firebaseConfig from '../firebase-applet-config.json';
 import { describeStickerMessage } from './stickers.js';
+import { sanitizeAttachmentStructuredData } from './attachments.js';
 import { sanitizeVoiceStructuredData } from './voice.js';
 
 const app = initializeApp(firebaseConfig);
@@ -1066,11 +1067,12 @@ export function createFirebaseClient() {
             return { data: null, error: buildError('Case membership is required to send messages') };
           }
 
-          const voiceStructured = payload.structured_data
-            ? sanitizeVoiceStructuredData(payload.structured_data)
+          const validatedStructured = payload.structured_data
+            ? sanitizeVoiceStructuredData(payload.structured_data) ||
+              sanitizeAttachmentStructuredData(payload.structured_data)
             : null;
-          if (payload.structured_data && !voiceStructured) {
-            return { data: null, error: buildError('Hlasová správa je príliš dlhá alebo neplatná.') };
+          if (payload.structured_data && !validatedStructured) {
+            return { data: null, error: buildError('Príloha je príliš veľká alebo má nepodporovaný formát.') };
           }
 
           const participantName = memberSnap.data().participantName;
@@ -1088,7 +1090,7 @@ export function createFirebaseClient() {
             isMediator: false,
             messageType: 'chat',
             agreementId: null,
-            structuredData: voiceStructured,
+            structuredData: validatedStructured,
             createdAtMs: now,
             createdAt: nowTs,
           });
@@ -1115,7 +1117,7 @@ export function createFirebaseClient() {
               message: text,
               is_mediator: false,
               message_type: 'chat',
-              structured_data: voiceStructured,
+              structured_data: validatedStructured,
               agreement_id: null,
               created_at: new Date(now).toISOString(),
             },

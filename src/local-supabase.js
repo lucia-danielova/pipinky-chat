@@ -1,3 +1,4 @@
+import { sanitizeAttachmentStructuredData } from './attachments.js';
 import { sanitizeVoiceStructuredData } from './voice.js';
 
 const STORAGE_KEY = 'mediation-local-db-v1';
@@ -860,11 +861,12 @@ export function createLocalSupabaseClient() {
             return { data: null, error: buildError('Posielaš správy príliš rýchlo. Počkaj chvíľu.') };
           }
 
-          const voiceStructured = payload.structured_data
-            ? sanitizeVoiceStructuredData(payload.structured_data)
+          const validatedStructured = payload.structured_data
+            ? sanitizeVoiceStructuredData(payload.structured_data) ||
+              sanitizeAttachmentStructuredData(payload.structured_data)
             : null;
-          if (payload.structured_data && !voiceStructured) {
-            return { data: null, error: buildError('Hlasová správa je príliš dlhá alebo neplatná.') };
+          if (payload.structured_data && !validatedStructured) {
+            return { data: null, error: buildError('Príloha je príliš veľká alebo má nepodporovaný formát.') };
           }
 
           const nowIso = new Date(now).toISOString();
@@ -876,7 +878,7 @@ export function createLocalSupabaseClient() {
             message: text,
             is_mediator: false,
             message_type: 'chat',
-            structured_data: voiceStructured,
+            structured_data: validatedStructured,
             agreement_id: null,
             created_at: nowIso,
           };

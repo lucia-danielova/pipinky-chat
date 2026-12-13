@@ -571,6 +571,24 @@
           <p id="chat-error" class="error-message" role="alert" hidden></p>
           <p id="chat-notice" class="notice-message" role="status" hidden></p>
 
+          <div id="attach-menu" class="attach-menu" role="menu" aria-label="Pridať do chatu" hidden>
+            <button id="attach-image-option" class="attach-menu-item" type="button" role="menuitem">📷 Obrázok / Screenshot</button>
+            <button id="attach-file-option" class="attach-menu-item" type="button" role="menuitem">📄 Dokument (PDF, Word, TXT…)</button>
+            <button id="propose-agreement-button" class="attach-menu-item pro-only" type="button" role="menuitem">🤝 Navrhnúť dohodu</button>
+          </div>
+          <input id="attach-image-input" type="file" accept="image/*" hidden />
+          <input id="attach-file-input" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.odt,.rtf,.md,application/pdf,text/plain" hidden />
+
+          <div id="attachment-preview-bar" class="attachment-preview-bar" hidden>
+            <img id="attachment-preview-thumb" class="attachment-preview-thumb" alt="" hidden />
+            <span id="attachment-preview-icon" class="attachment-preview-icon" aria-hidden="true" hidden>📄</span>
+            <div class="attachment-preview-meta">
+              <strong id="attachment-preview-name"></strong>
+              <span id="attachment-preview-size"></span>
+            </div>
+            <button id="attachment-preview-remove" class="icon-button" type="button" aria-label="Odstrániť prílohu">×</button>
+          </div>
+
           <div id="voice-recorder-bar" class="voice-recorder-bar" role="region" aria-label="Nahrávanie hlasovej správy" hidden>
             <span class="voice-rec-indicator" aria-hidden="true"></span>
             <span class="voice-rec-label">Nahrávam</span>
@@ -582,9 +600,9 @@
           </div>
 
           <form id="message-form" class="message-form">
-            <button id="propose-agreement-button" class="composer-plus-btn pro-only" type="button" title="Navrhnúť vlastnú dohodu" aria-label="Navrhnúť vlastnú dohodu">
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
-                <path d="M10 4v12M4 10h12"/>
+            <button id="attach-button" class="composer-plus-btn" type="button" title="Priložiť obrázok alebo dokument" aria-label="Priložiť obrázok alebo dokument" aria-expanded="false" aria-controls="attach-menu">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
               </svg>
             </button>
             <button id="sticker-button" class="composer-sticker-btn" type="button" title="Poslať nálepku" aria-label="Poslať nálepku" aria-expanded="false" aria-controls="sticker-drawer">
@@ -596,7 +614,7 @@
               </svg>
             </button>
             <label class="sr-only" for="message-input">Vaša správa</label>
-            <textarea id="message-input" name="message" rows="1" maxlength="2000" placeholder="Napíš správu…" required></textarea>
+            <textarea id="message-input" name="message" rows="1" maxlength="2000" placeholder="Napíš správu…"></textarea>
             <button id="voice-button" class="composer-voice-btn" type="button" title="Nahrať hlasovú správu" aria-label="Nahrať hlasovú správu">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -805,6 +823,19 @@
         </form>
 
         <section id="analyze-result" class="analyze-result" aria-live="polite" hidden></section>
+      </div>
+    </dialog>
+
+    <dialog id="image-preview-dialog" class="image-preview-dialog" aria-labelledby="image-preview-title">
+      <div class="image-preview-header">
+        <strong id="image-preview-title">Obrázok</strong>
+        <div class="image-preview-actions">
+          <button id="image-preview-download" class="button button-quiet button-sm" type="button">Stiahnuť</button>
+          <button id="image-preview-close" class="icon-button" type="button" aria-label="Zavrieť náhľad">×</button>
+        </div>
+      </div>
+      <div class="image-preview-body">
+        <img id="image-preview-full" alt="Náhľad obrázka" />
       </div>
     </dialog>
 
