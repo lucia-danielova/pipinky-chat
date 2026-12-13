@@ -66,6 +66,8 @@ import './effects.css';
 import './effects-bold.css';
 import './effects-max.css';
 import './chats-home.css';
+import './scene-chat.css';
+import { buildSceneStageModel } from './scene-stage.js';
 import { burstFromElement, confettiShower } from './fx.js';
 
 try {
@@ -698,6 +700,108 @@ function renderPresence() {
     }
   }
   syncInlineShareBar();
+  renderSceneStage();
+}
+
+function renderSceneStage() {
+  if (!currentCase) return;
+  const stage = $('#mediation-scene-stage');
+  if (!stage) return;
+
+  const activeParticipants = getActiveParticipants();
+  const inviteTarget = loadInviteTarget(currentCase.id);
+  const invitePending = Boolean(inviteTarget && inviteTarget > activeParticipants.length);
+  const model = buildSceneStageModel({
+    participants: activeParticipants,
+    onlineParticipants,
+    currentParticipant,
+    currentUserId: currentUser?.id || '',
+    messages: [...messages.values()],
+    invitePending,
+    mood: chatView.dataset.mood || 'default',
+    mediateInFlight,
+  });
+
+  const otherSeat = $('#scene-seat-other');
+  const otherAvatar = $('#scene-other-avatar');
+  const otherDot = $('#scene-other-dot');
+  const otherNameEl = $('#scene-other-name');
+  const otherBubble = $('#scene-other-bubble');
+  if (otherSeat) {
+    otherSeat.classList.toggle('is-waiting', model.otherSeat.isWaiting);
+    otherSeat.classList.toggle('is-speaking', model.otherSeat.isLatestSpeaker);
+  }
+  if (otherAvatar) {
+    otherAvatar.textContent = model.otherSeat.isWaiting ? '?' : getAvatarInitials(model.otherSeat.name);
+  }
+  if (otherDot) {
+    otherDot.classList.toggle('is-online', model.otherSeat.isOnline);
+  }
+  if (otherNameEl) {
+    otherNameEl.textContent = model.otherSeat.displayLabel;
+    if (model.otherSeat.extraCount > 0) {
+      otherNameEl.title = [model.otherSeat.name, ...model.otherSeat.extraNames].join(', ');
+    } else {
+      otherNameEl.removeAttribute('title');
+    }
+  }
+  if (otherBubble) {
+    otherBubble.textContent = model.otherSeat.latestSnippet;
+    otherBubble.hidden = !model.otherSeat.latestSnippet;
+  }
+
+  const selfSeat = $('#scene-seat-self');
+  const selfNameEl = $('#scene-self-name');
+  const selfBubble = $('#scene-self-bubble');
+  const selfDot = $('#scene-self-dot');
+  if (selfSeat) {
+    selfSeat.classList.toggle('is-speaking', model.selfSeat.isLatestSpeaker);
+  }
+  if (selfDot) {
+    selfDot.classList.toggle('is-online', model.selfSeat.isOnline);
+  }
+  if (selfNameEl) {
+    selfNameEl.textContent = model.selfSeat.name;
+  }
+  if (selfBubble) {
+    selfBubble.textContent = model.selfSeat.latestSnippet;
+    selfBubble.hidden = !model.selfSeat.latestSnippet;
+  }
+  const profileDisplay = resolveProfileDisplay(currentUser, loadProfile(currentUser?.id));
+  applyAvatarElement($('#scene-self-avatar'), $('#scene-self-img'), $('#scene-self-label'), profileDisplay);
+
+  const mediatorNode = $('#scene-mediator-node');
+  const mediatorStatus = $('#scene-mediator-status');
+  if (mediatorNode) {
+    mediatorNode.classList.toggle('is-thinking', model.mediatorNode.isThinking);
+    mediatorNode.classList.toggle('is-speaking', model.mediatorNode.isLatestSpeaker);
+    mediatorNode.disabled = Boolean(mediateInFlight || Date.now() < mediateCooldownUntil);
+  }
+  if (mediatorStatus) {
+    mediatorStatus.textContent = model.mediatorNode.statusLabel;
+  }
+
+  const extraContainer = $('#scene-extra-participants');
+  if (extraContainer) {
+    if (model.otherSeat.extraNames.length === 0) {
+      extraContainer.hidden = true;
+      extraContainer.replaceChildren();
+    } else {
+      const chips = model.otherSeat.extraNames.map((name) => {
+        const chip = document.createElement('span');
+        chip.className = 'scene-extra-chip';
+        const dot = document.createElement('span');
+        dot.className = `scene-extra-chip-dot${onlineParticipants.has(name) ? ' is-online' : ''}`;
+        dot.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.textContent = name;
+        chip.append(dot, label);
+        return chip;
+      });
+      extraContainer.replaceChildren(...chips);
+      extraContainer.hidden = false;
+    }
+  }
 }
 
 function syncPresenceFromChannel() {
@@ -861,6 +965,7 @@ function updateCooldownUI() {
     clearInterval(cooldownInterval);
     cooldownInterval = undefined;
   }
+  renderSceneStage();
 }
 
 function startCooldown(kind, seconds) {
@@ -1197,6 +1302,7 @@ function renderMessages(newMessageId = null) {
   messagesElement.hidden = sorted.length === 0;
   $('#chat-empty').hidden = sorted.length > 0;
   updateChatMood();
+  renderSceneStage();
   if (nearBottom) messagesElement.scrollTop = messagesElement.scrollHeight;
 }
 
@@ -1660,6 +1766,7 @@ function renderProfileUI({ syncInputs = false } = {}) {
   const stickersToggle = $('#profile-stickers-toggle');
   if (stickersToggle) stickersToggle.checked = perimeterStickersEnabled;
 
+  if (currentCase) renderSceneStage();
   void refreshProfileNotifUI();
 }
 
@@ -2994,6 +3101,10 @@ $('#crisis-card-button')?.addEventListener('click', () => {
   openCoachDrawer({ tab: 'consult' });
 });
 
+$('#scene-mediator-node')?.addEventListener('click', () => {
+  void mediate();
+});
+
 $('#header-back-button')?.addEventListener('click', () => {
   void closeCase().catch((error) => showError(loginError, error));
 });
@@ -3340,6 +3451,7 @@ function applyChatMood(mood) {
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
+  renderSceneStage();
 }
 
 function updateChatMood() {
@@ -3862,6 +3974,7 @@ function updateRoomSubtitle() {
   if (headerInviteBtn) {
     headerInviteBtn.hidden = !status.canInviteMore;
   }
+  renderSceneStage();
 }
 
 function applyProMode(enabled, { announce = false } = {}) {
