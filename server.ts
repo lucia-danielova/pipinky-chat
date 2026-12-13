@@ -21,9 +21,11 @@ import {
   buildMediatorPrompt,
   buildStopMediationOutput,
   compressRecentMessages,
+  computePowerDynamics,
   createInFlightLock,
   detectCrisisSignal,
 } from './server-lib/mediator-guard.js';
+import { evaluatePhaseTransition } from './server-lib/mediator-fsm.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,6 +76,7 @@ interface MediatePayload {
   caseId?: unknown;
   action?: unknown;
   mode?: unknown;
+  currentPhase?: unknown;
   title?: unknown;
   participants?: unknown;
   messages?: unknown;
@@ -375,14 +378,13 @@ async function generateWithRetry(
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '96kb' }));
 
   app.use('/api', (req: Request, res: Response, next) => {
     const origin = req.headers.origin;
     if (origin && ALLOWED_ORIGINS.has(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Client-Version');
       res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
     }
     if (req.method === 'OPTIONS') {
@@ -392,8 +394,118 @@ async function startServer() {
     next();
   });
 
+  async function requireFirebaseUid(req: Request, res: Response): Promise<string | null> {
+    const authHeader = String(req.headers.authorization || '');
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!match) {
+      res.status(401).json({ error: 'Vyžaduje sa prihlásenie.' });
+      return null;
+    }
+    const uid = await verifyFirebaseIdToken(match[1].trim());
+    if (!uid) {
+      res.status(401).json({ error: 'Platnosť prihlásenia vypršala.' });
+      return null;
+    }
+    return uid;
+  }
+
+  app.post('/api/voice-to-calm', express.json({ limit: '800kb' }), async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+
+    const limit = rateLimiter.check(uid, 'voice_to_calm');
+    if (!limit.allowed) {
+      res.status(429).json({
+        ok: false,
+        error: 'Hlasový prepis môžete spustiť znova o chvíľu.',
+        retry_after: limit.retryAfter,
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as { audioDataUrl?: unknown; title?: unknown };
+    const rawAudio = typeof body.audioDataUrl === 'string' ? body.audioDataUrl.trim() : '';
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : 'Súkromný rozhovor';
+
+    if (!rawAudio || rawAudio.length > 700_000) {
+      res.status(400).json({ ok: false, error: 'Nahrávka je prázdna alebo príliš veľká (max ~35 sekúnd).' });
+      return;
+    }
+
+    const audioMatch = rawAudio.match(/^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!audioMatch) {
+      res.status(400).json({ ok: false, error: 'Neplatný formát hlasovej nahrávky.' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        ok: false,
+        error: 'GEMINI_API_KEY nie je nastavený na serveri.',
+      });
+      return;
+    }
+
+    const mimeType = audioMatch[1].toLowerCase();
+    const base64Data = audioMatch[2].replace(/\s+/g, '');
+
+    rateLimiter.mark(uid, 'voice_to_calm');
+    try {
+      const response = await ai.models.generateContent({
+        model: MEDIATOR_MODEL,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: base64Data,
+                },
+              },
+              {
+                text: `Kontext rozhovoru: ${title}. Prepis nahratého hlasu do pokojného textu v prvej osobe:`,
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction:
+            'Si empatický prekladač hlasovej správy do pokojného textu v slovenčine. Vypočuj si nahrávku, odstráň krik, útoky, hrubé slová či sarkazmus a zachovaj iba čistý vecný význam, pocit a konkrétnu prosbu autora v prvej osobe (1 až 4 vety, bez oslovenia typu „Ako AI...“). Ak je nahrávka nezrozumiteľná alebo prázdna, vráť prázdny reťazec "".',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              text: { type: Type.STRING },
+            },
+            required: ['text'],
+          },
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim()) as { text?: unknown };
+      const cleanText = typeof parsed.text === 'string' ? parsed.text.trim().slice(0, 1500) : '';
+      if (!cleanText) {
+        res.status(422).json({ ok: false, error: 'Z nahrávky sa nepodarilo rozpoznať zrozumiteľný text.' });
+        return;
+      }
+      const crisis = detectCrisisSignal(cleanText);
+      res.json({ ok: true, text: cleanText, crisis: crisis.triggered, schema_version: 1 });
+    } catch (error) {
+      rateLimiter.release(uid, 'voice_to_calm');
+      const mapped = classifyGeminiError(error);
+      console.error('[voice-to-calm] Gemini error:', mapped.status, error instanceof Error ? error.message : error);
+      res.status(mapped.status).json({ ok: false, error: mapped.message });
+    }
+  });
+
+  app.use(express.json({ limit: '96kb' }));
+
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true });
+    res.json({ ok: true, schemaVersion: 1, minClientVersion: '2026.12.1' });
   });
 
   app.post('/api/mediate', async (req: Request, res: Response) => {
@@ -531,6 +643,9 @@ async function startServer() {
 
     rateLimiter.mark(uid, action);
 
+    const powerDynamics = computePowerDynamics(messages, participants);
+    const currentPhase = typeof body.currentPhase === 'string' ? body.currentPhase.trim() : 'intake';
+
     try {
       const jsonText = await generateWithRetry(
         ai,
@@ -539,7 +654,35 @@ async function startServer() {
       );
       const parsed = JSON.parse(jsonText) as unknown;
       const result = sanitizeMediatorOutput(parsed, existingFacts, existingQuestions);
-      res.json({ ok: true, result });
+
+      const mergedNeeds: Record<string, string> = {};
+      if (memory && typeof (memory as Record<string, unknown>).needs === 'object' && (memory as Record<string, unknown>).needs) {
+        for (const [k, v] of Object.entries((memory as Record<string, unknown>).needs as Record<string, unknown>)) {
+          if (typeof v === 'string' && v.trim()) mergedNeeds[k] = v.trim();
+        }
+      }
+      for (const item of result.participant_perspectives) {
+        mergedNeeds[item.name] = item.underlying_need;
+      }
+
+      const fsm = evaluatePhaseTransition({
+        currentPhase,
+        proposedPhase: result.suggested_phase,
+        participants,
+        mergedNeeds,
+        hasAgreementProposal: Boolean(result.agreement_proposal),
+        messageCount: messages.length,
+        stopMediation: result.stop_mediation,
+      });
+
+      res.json({
+        ok: true,
+        result,
+        schema_version: 1,
+        fsm_phase: fsm.nextPhase,
+        fsm_blocked_reason: fsm.blockedReason,
+        power_imbalance: powerDynamics.imbalanced,
+      });
     } catch (error) {
       rateLimiter.release(uid, action);
       const mapped = classifyGeminiError(error);
@@ -549,21 +692,6 @@ async function startServer() {
       inFlightLock.release(lockKey);
     }
   });
-
-  async function requireFirebaseUid(req: Request, res: Response): Promise<string | null> {
-    const authHeader = String(req.headers.authorization || '');
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (!match) {
-      res.status(401).json({ error: 'Vyžaduje sa prihlásenie.' });
-      return null;
-    }
-    const uid = await verifyFirebaseIdToken(match[1].trim());
-    if (!uid) {
-      res.status(401).json({ error: 'Platnosť prihlásenia vypršala.' });
-      return null;
-    }
-    return uid;
-  }
 
   app.post('/api/push/register', async (req: Request, res: Response) => {
     const uid = await requireFirebaseUid(req, res);

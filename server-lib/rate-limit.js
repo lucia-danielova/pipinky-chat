@@ -3,6 +3,7 @@ export const COOLDOWNS_MS = {
   analyze_transcript: 6_000,
   push_notify: 1_500,
   report_ai: 5_000,
+  voice_to_calm: 6_000,
   default: 10_000,
 };
 

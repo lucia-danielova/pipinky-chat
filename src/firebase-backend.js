@@ -54,6 +54,7 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 const MODES = new Set(['auto', 'facilitate', 'reframe', 'needs', 'agreement', 'reality_check']);
 const CASE_CODE_RE = /^MED-[A-F0-9]{6}$/;
+export const CLIENT_CONTRACT_VERSION = '2026.12.1';
 
 export const OperationType = Object.freeze({
   CREATE: 'create',
@@ -258,11 +259,13 @@ async function requestGeminiMediator({
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
+      'X-Client-Version': CLIENT_CONTRACT_VERSION,
     },
     body: JSON.stringify({
       caseId: caseRecord?.id || '',
       action,
       mode,
+      currentPhase: caseRecord?.phase || 'intake',
       title: caseRecord?.title || 'Skopírovaný rozhovor',
       participants: caseRecord?.participants || [],
       caseMemory: caseRecord?.case_memory || {},
@@ -287,10 +290,15 @@ async function requestGeminiMediator({
     const retryAfter = Number(payload?.retry_after || 0);
     return {
       result: null,
+      fsmPhase: '',
       error: buildFunctionError(message, response.status || 502, retryAfter > 0 ? { retry_after: retryAfter } : {}),
     };
   }
-  return { result: payload.result, error: null };
+  return {
+    result: payload.result,
+    fsmPhase: typeof payload.fsm_phase === 'string' ? payload.fsm_phase : '',
+    error: null,
+  };
 }
 
 export function createFirebaseClient() {
@@ -1477,6 +1485,7 @@ export function createFirebaseClient() {
       }
 
       let result;
+      let fsmPhase;
       try {
         const apiResponse = await requestGeminiMediator({
           idToken,
@@ -1491,6 +1500,7 @@ export function createFirebaseClient() {
           return { data: null, error: apiResponse.error };
         }
         result = apiResponse.result;
+        fsmPhase = apiResponse.fsmPhase || '';
       } catch {
         return {
           data: null,
@@ -1513,8 +1523,16 @@ export function createFirebaseClient() {
       let nextPhase = caseRecord.phase;
       const stopMediation = result.stop_mediation === true || result.safety_alert === true;
       if (nextPhase !== 'resolved' && !stopMediation) {
-        if (result.agreement_proposal) nextPhase = 'compromise';
-        else if (
+        if (
+          fsmPhase &&
+          Object.prototype.hasOwnProperty.call(phaseOrder, fsmPhase) &&
+          phaseOrder[fsmPhase] > (phaseOrder[nextPhase] ?? 0) &&
+          fsmPhase !== 'resolved'
+        ) {
+          nextPhase = fsmPhase;
+        } else if (result.agreement_proposal) {
+          nextPhase = 'compromise';
+        } else if (
           typeof result.suggested_phase === 'string' &&
           Object.prototype.hasOwnProperty.call(phaseOrder, result.suggested_phase) &&
           phaseOrder[result.suggested_phase] > (phaseOrder[nextPhase] ?? 0) &&
@@ -1602,6 +1620,7 @@ export function createFirebaseClient() {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
+        'X-Client-Version': CLIENT_CONTRACT_VERSION,
       },
       body: JSON.stringify({
         caseId: String(caseId || ''),
@@ -1617,5 +1636,33 @@ export function createFirebaseClient() {
     return payload;
   }
 
-  return { auth: clientAuth, rpc, from, channel, removeChannel, functions, reportAiMessage };
+  async function voiceToCalmText({ audioDataUrl, title = '' }) {
+    await requireVerifiedUser();
+    const fbUser = auth.currentUser;
+    const idToken = fbUser ? await fbUser.getIdToken() : '';
+    if (!idToken) {
+      throw new Error('Najprv sa prihláste cez Google účet.');
+    }
+    const apiBase = (import.meta.env?.VITE_MEDIATOR_API_URL || '').replace(/\/+$/, '');
+    const endpoint = apiBase ? `${apiBase}/api/voice-to-calm` : '/api/voice-to-calm';
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+        'X-Client-Version': CLIENT_CONTRACT_VERSION,
+      },
+      body: JSON.stringify({
+        audioDataUrl: String(audioDataUrl || ''),
+        title: String(title || '').slice(0, 120),
+      }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.ok || typeof payload?.text !== 'string') {
+      throw new Error(payload?.error || 'Hlasový prepis momentálne zlyhal.');
+    }
+    return payload;
+  }
+
+  return { auth: clientAuth, rpc, from, channel, removeChannel, functions, reportAiMessage, voiceToCalmText };
 }

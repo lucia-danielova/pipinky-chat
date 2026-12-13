@@ -81,6 +81,7 @@ import './chats-home.css';
 import './scene-chat.css';
 import './theme.css';
 import { buildSceneStageModel } from './scene-stage.js';
+import { computeAgreementSeal, shortSealHash } from './agreement-seal.js';
 import {
   QUICK_REACTIONS,
   SCENARIO_TEMPLATES,
@@ -1158,6 +1159,28 @@ function addAgreementControls(article, agreementId) {
   });
   article.append(signatures);
 
+  if (agreement.status === 'accepted') {
+    const sealBadge = document.createElement('p');
+    sealBadge.className = 'agreement-seal-badge';
+    sealBadge.textContent = '🔐 Overujem kryptografickú pečať…';
+    article.append(sealBadge);
+    void computeAgreementSeal({
+      caseCode: currentCase?.case_code || '',
+      agreementId: agreement.id || agreementId,
+      proposalText: agreement.proposal_text || '',
+      acceptedBy: agreement.accepted_by || [],
+      createdAt: agreement.created_at || '',
+    })
+      .then((hash) => {
+        if (!sealBadge.isConnected) return;
+        sealBadge.textContent = `🔐 Zapečatené SHA-256: ${shortSealHash(hash)}`;
+        sealBadge.title = `Úplný odtlačok (SHA-256): ${hash}`;
+      })
+      .catch(() => {
+        if (sealBadge.isConnected) sealBadge.remove();
+      });
+  }
+
   if (agreement.status !== 'pending') return;
   const controls = document.createElement('div');
   controls.className = 'agreement-actions';
@@ -1447,7 +1470,15 @@ function renderMessage(message, targetReactions = []) {
   time.className = 'message-time';
   time.dateTime = message.created_at;
   time.textContent = timeFormatter.format(new Date(message.created_at));
-  meta.append(sender, time);
+  if (isAiMediator) {
+    const aiBadge = document.createElement('span');
+    aiBadge.className = 'ai-act-badge';
+    aiBadge.textContent = 'AI · čl. 50';
+    aiBadge.title = 'Transparentné označenie obsahu vytvoreného umelou inteligenciou (EU AI Act, čl. 50)';
+    meta.append(sender, aiBadge, time);
+  } else {
+    meta.append(sender, time);
+  }
 
   if (voiceData) {
     article.append(meta, createVoiceBubble(voiceData));
@@ -3487,6 +3518,45 @@ function setPlayIconAndLabel(buttonEl, playing) {
   setVoicePlayIcon(buttonEl, playing);
 }
 
+async function transcribeVoiceToCalm(blob, version) {
+  if (!currentCase || !currentUser || version !== caseVersion) return;
+  voiceSending = true;
+  showNotice('Prepisujem hlas do pokojného textu (zvuk sa neodosiela)…');
+  try {
+    if (isDemoMode) {
+      const sample = 'Cítim sa teraz pod veľkým tlakom a potrebujem, aby sme sa na tom dohodli pokojne krok za krokom.';
+      messageInput.value = sample;
+      autoSizeMessageInput();
+      updateToneCompass();
+      closeCoach();
+      messageInput.focus();
+      showNotice('Hlas bol prepísaný na pokojný text (ukážka) — zvuková nahrávka nebola odoslaná.');
+      return;
+    }
+    const dataUrl = await blobToDataUrl(blob);
+    if (dataUrl.length > MAX_VOICE_DATA_URL_LENGTH) {
+      throw new Error('Hlasová nahrávka je na prepis príliš dlhá (max ~35 sekúnd).');
+    }
+    const res = await supabase.voiceToCalmText({
+      audioDataUrl: dataUrl,
+      title: currentCase?.title || '',
+    });
+    if (version !== caseVersion) return;
+    messageInput.value = res.text;
+    autoSizeMessageInput();
+    updateToneCompass();
+    if (res.crisis || detectClientCrisisSignal(res.text).triggered) {
+      showInlineCrisisBanner();
+    }
+    messageInput.focus();
+    showNotice('Hlas bol prepísaný na pokojný text — zvuková nahrávka nebola odoslaná.');
+  } catch (error) {
+    if (version === caseVersion) showError(chatError, error);
+  } finally {
+    voiceSending = false;
+  }
+}
+
 function stopVoiceHardware() {
   clearInterval(voiceTimerInterval);
   voiceTimerInterval = undefined;
@@ -3503,6 +3573,7 @@ function stopVoiceHardware() {
   const recBar = $('#voice-recorder-bar');
   const msgForm = $('#message-form');
   const sendBtn = $('#voice-send-button');
+  const calmBtn = $('#voice-calm-button');
   const cancelBtn = $('#voice-cancel-button');
   const timerEl = $('#voice-timer');
   if (recBar) recBar.hidden = true;
@@ -3510,6 +3581,10 @@ function stopVoiceHardware() {
   if (sendBtn) {
     sendBtn.disabled = false;
     sendBtn.textContent = 'Odoslať';
+  }
+  if (calmBtn) {
+    calmBtn.disabled = false;
+    calmBtn.textContent = '✨ Prepísať pokojne';
   }
   if (cancelBtn) cancelBtn.disabled = false;
   if (timerEl) timerEl.textContent = '0:00';
@@ -3615,7 +3690,7 @@ async function startVoiceRecording() {
     if (event.data && event.data.size > 0) voiceChunks.push(event.data);
   };
   recorder.onstop = () => {
-    const shouldSend = voiceAction === 'send' && version === caseVersion;
+    const actionMode = voiceAction;
     const chunks = [...voiceChunks];
     const durationSec = Math.max(
       1,
@@ -3625,9 +3700,12 @@ async function startVoiceRecording() {
     voiceChunks = [];
     stopVoiceHardware();
 
-    if (shouldSend && chunks.length > 0) {
-      const blob = new Blob(chunks, { type: recordedMime });
+    if (version !== caseVersion || chunks.length === 0) return;
+    const blob = new Blob(chunks, { type: recordedMime });
+    if (actionMode === 'send') {
       void sendVoiceRecording(blob, recordedMime, durationSec, version);
+    } else if (actionMode === 'calm_text') {
+      void transcribeVoiceToCalm(blob, version);
     }
   };
 
@@ -3648,19 +3726,25 @@ async function startVoiceRecording() {
   }, 250);
 }
 
-function finishVoiceRecording(shouldSend) {
+function finishVoiceRecording(mode) {
   if (!mediaRecorder || mediaRecorder.state === 'inactive') {
     stopVoiceHardware();
     mediaRecorder = null;
     return;
   }
-  voiceAction = shouldSend ? 'send' : 'cancel';
-  if (shouldSend) {
+  const normalized = mode === true ? 'send' : mode === false ? 'cancel' : String(mode || 'cancel');
+  voiceAction = normalized;
+  if (normalized === 'send' || normalized === 'calm_text') {
     const sendBtn = $('#voice-send-button');
+    const calmBtn = $('#voice-calm-button');
     const cancelBtn = $('#voice-cancel-button');
     if (sendBtn) {
       sendBtn.disabled = true;
-      sendBtn.textContent = 'Odosielam…';
+      if (normalized === 'send') sendBtn.textContent = 'Odosielam…';
+    }
+    if (calmBtn) {
+      calmBtn.disabled = true;
+      if (normalized === 'calm_text') calmBtn.textContent = 'Prepisujem…';
     }
     if (cancelBtn) cancelBtn.disabled = true;
   }
@@ -3672,11 +3756,15 @@ $('#voice-button')?.addEventListener('click', () => {
 });
 
 $('#voice-cancel-button')?.addEventListener('click', () => {
-  finishVoiceRecording(false);
+  finishVoiceRecording('cancel');
+});
+
+$('#voice-calm-button')?.addEventListener('click', () => {
+  finishVoiceRecording('calm_text');
 });
 
 $('#voice-send-button')?.addEventListener('click', () => {
-  finishVoiceRecording(true);
+  finishVoiceRecording('send');
 });
 
 document.querySelectorAll('.starter-chip').forEach((chip) => {
@@ -3957,6 +4045,30 @@ $('#coach-invite-copy')?.addEventListener('click', async () => {
   } else {
     showNotice('Skopírujte text pozvánky manuálne.');
   }
+});
+
+$('#coach-quick-steelman')?.addEventListener('click', () => {
+  const recentOther = [...messages.values()]
+    .filter(
+      (m) =>
+        m &&
+        !m.is_mediator &&
+        m.message_type === 'chat' &&
+        m.sender_name &&
+        m.sender_name !== currentParticipant,
+    )
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .pop();
+  const snippet = recentOther?.message
+    ? String(describeStickerMessage(recentOther.message)).replace(/\s+/g, ' ').trim().slice(0, 90)
+    : 'to, čo si práve spomenul/a';
+  const partnerLabel = recentOther?.sender_name ? ` (${recentOther.sender_name})` : '';
+  const template = `Ak ti dobre rozumiem${partnerLabel}, je pre teba teraz dôležité: „${snippet}“ — pochopil/a som tvoj pohľad správne?`;
+  messageInput.value = template;
+  autoSizeMessageInput();
+  updateToneCompass();
+  closeCoach();
+  messageInput.focus();
 });
 
 $('#coach-quick-agreements')?.addEventListener('click', () => setCoachTab('agreements'));
@@ -4511,7 +4623,7 @@ async function loadConfirmedAgreements(caseId) {
   }
 }
 
-function createMinutes(caseData, allMessages, confirmedAgreements) {
+async function createMinutes(caseData, allMessages, confirmedAgreements) {
   const memory =
     caseData.case_memory && typeof caseData.case_memory === 'object' && !Array.isArray(caseData.case_memory)
       ? caseData.case_memory
@@ -4542,16 +4654,25 @@ function createMinutes(caseData, allMessages, confirmedAgreements) {
   appendList('Otvorené otázky', Array.isArray(memory.open_questions) ? memory.open_questions : []);
   lines.push('', '## Potvrdené dohody', '');
   if (!confirmedAgreements.length) lines.push('Zatiaľ nie sú potvrdené žiadne dohody.', '');
-  confirmedAgreements.forEach((agreement, index) => {
+  for (let index = 0; index < confirmedAgreements.length; index += 1) {
+    const agreement = confirmedAgreements[index];
+    const sealHash = await computeAgreementSeal({
+      caseCode: caseData.case_code || '',
+      agreementId: agreement.id || '',
+      proposalText: agreement.proposal_text || '',
+      acceptedBy: agreement.accepted_by || [],
+      createdAt: agreement.created_at || '',
+    });
     lines.push(
       `### Dohoda ${index + 1}`,
       '',
       markdownQuote(agreement.proposal_text),
       '',
       `**Potvrdili:** ${agreement.accepted_by.map(markdownInline).join(', ')}`,
+      `**Kryptografická pečať (SHA-256):** \`${sealHash}\``,
       '',
     );
-  });
+  }
   lines.push('## História konverzácie', '');
   if (!allMessages.length) lines.push('Zatiaľ nie sú žiadne správy.', '');
   allMessages.forEach((message) => {
@@ -4590,10 +4711,16 @@ function createMinutes(caseData, allMessages, confirmedAgreements) {
       lines.push('**Návrh dohody:**', '', markdownQuote(data.agreement_proposal), '');
     }
   });
+  lines.push(
+    '## Protokol transparentnosti (EU AI Act, čl. 50)',
+    '',
+    '- Všetky vstupy asistované umelou inteligenciou sú v aplikácii viditeľne označené štítkom `AI Mediátor (AI · čl. 50)`.',
+    '- Každú záväznú dohodu schválili výlučne ľudskí účastníci a jej znenie je chránené odtlačkom SHA-256.',
+  );
   return lines.join('\n');
 }
 
-function printMinutesAsPdf(caseData, allMessages, confirmedAgreements) {
+async function printMinutesAsPdf(caseData, allMessages, confirmedAgreements) {
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -4666,14 +4793,23 @@ function printMinutesAsPdf(caseData, allMessages, confirmedAgreements) {
   if (!confirmedAgreements.length) {
     doc.body.append(el('p', 'Zatiaľ nie sú potvrdené žiadne dohody.'));
   } else {
-    confirmedAgreements.forEach((ag, index) => {
+    for (let index = 0; index < confirmedAgreements.length; index += 1) {
+      const ag = confirmedAgreements[index];
+      const sealHash = await computeAgreementSeal({
+        caseCode: caseData.case_code || '',
+        agreementId: ag.id || '',
+        proposalText: ag.proposal_text || '',
+        acceptedBy: ag.accepted_by || [],
+        createdAt: ag.created_at || '',
+      });
       const box = el('div', undefined, 'entry');
       box.append(
         el('div', `Dohoda ${index + 1} · Potvrdili: ${ag.accepted_by.join(', ')}`, 'entry-head'),
         el('div', ag.proposal_text, 'entry-body'),
+        el('p', `Kryptografická pečať (SHA-256): ${sealHash}`, 'meta'),
       );
       doc.body.append(box);
-    });
+    }
   }
 
   doc.body.append(el('h2', 'História konverzácie'));
@@ -4689,6 +4825,15 @@ function printMinutesAsPdf(caseData, allMessages, confirmedAgreements) {
       doc.body.append(box);
     });
   }
+
+  doc.body.append(
+    el('h2', 'Protokol transparentnosti (EU AI Act, čl. 50)'),
+    el(
+      'p',
+      'Všetky vstupy asistované umelou inteligenciou sú viditeľne označené štítkom AI Mediátor (AI · čl. 50). Každú dohodu schválili výlučne ľudskí účastníci.',
+      'meta',
+    ),
+  );
 
   const cleanup = () => setTimeout(() => iframe.remove(), 500);
   win.addEventListener('afterprint', cleanup, { once: true });
@@ -4724,10 +4869,10 @@ async function runExport(format) {
 
     exportDialog.close();
     if (format === 'pdf') {
-      printMinutesAsPdf(caseResponse.data, allMessages, confirmedAgreements);
+      await printMinutesAsPdf(caseResponse.data, allMessages, confirmedAgreements);
       showNotice('Otvoril sa dialóg tlače — zvoľte „Uložiť ako PDF“.');
     } else {
-      const minutes = createMinutes(caseResponse.data, allMessages, confirmedAgreements);
+      const minutes = await createMinutes(caseResponse.data, allMessages, confirmedAgreements);
       const url = URL.createObjectURL(new Blob([minutes], { type: 'text/markdown;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
