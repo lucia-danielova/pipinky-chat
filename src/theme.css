@@ -561,13 +561,13 @@ html[data-theme='dark'] .mediator-nudge-bar {
 }
 
 html[data-theme='dark'] .mediator-actions .mediator-tools {
-  background: transparent;
-  border: 0;
+  background: #232a3b;
+  border-color: var(--border-strong);
 }
 
 html[data-theme='dark'] .mediator-actions #mediator-mode-select {
-  background: #232a3b;
-  border-color: var(--border-strong);
+  background: transparent;
+  border: 0;
   color: var(--text-strong);
 }
 

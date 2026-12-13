@@ -785,29 +785,33 @@
 
 .mediator-actions .mediator-tools {
   display: flex !important;
+  align-items: center;
   flex: 0 1 auto;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
 .mediator-actions #mediator-mode-select {
   width: auto;
-  height: 38px;
-  min-height: 38px;
-  max-width: 120px;
-  padding: 0 10px;
+  height: auto;
+  min-height: 0;
+  max-width: 112px;
+  padding: 2px 0;
+  margin: 0;
   line-height: 1.2;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--text-strong);
   font-size: 12px;
   font-weight: 700;
+  box-shadow: none;
 }
 
 .mediator-actions #coach-button {
@@ -919,12 +923,17 @@
     font-size: 12px !important;
   }
 
+  .mediator-actions .mediator-tools {
+    height: 36px;
+    padding: 0 8px;
+  }
+
   .mediator-actions #mediator-mode-select {
     width: auto;
-    height: 36px;
-    min-height: 36px;
-    max-width: 108px;
-    padding: 0 8px;
+    height: auto;
+    min-height: 0;
+    max-width: 98px;
+    padding: 2px 0;
     font-size: 11px;
   }
 
