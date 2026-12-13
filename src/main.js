@@ -2,7 +2,13 @@ import { createFirebaseClient } from './firebase-backend.js';
 import { buildInviteUrl, parseInviteFromLocation, parseInviteInput } from './invite-link.js';
 import { parseMediatorError } from './mediator-error.js';
 import { playPing, registerServiceWorker, shouldNotify, showSystemNotification } from './notify.js';
-import { initPushForCase, notifyCasePush } from './push.js';
+import {
+  getPushPermissionStatus,
+  initPushForCase,
+  notifyCasePush,
+  requestPushPermission,
+} from './push.js';
+import { loadProfile, resolveProfileDisplay, saveProfile } from './profile.js';
 import {
   formatChatTime,
   getAvatarInitials,
@@ -80,7 +86,8 @@ function setAuthInvitePrompt() {
 }
 
 function defaultCreatorName(user = currentUser) {
-  const raw = user?.user_metadata?.display_name || user?.email?.split('@')[0] || '';
+  const savedName = loadProfile(user?.id).displayName;
+  const raw = savedName || user?.user_metadata?.display_name || user?.email?.split('@')[0] || '';
   const firstWord = String(raw).trim().split(/\s+/)[0] || '';
   return firstWord.slice(0, 40) || 'Ja';
 }
@@ -95,7 +102,7 @@ function updateAuthBar(user) {
     currentUser = user;
     signedOutCard.hidden = true;
     signedInCard.hidden = false;
-    userLabel.textContent = user.email || user.user_metadata?.display_name || 'Prihlásený Google účet';
+    renderProfileUI({ syncInputs: true });
     const firstInput = participantsInputs?.querySelector('input');
     if (firstInput && (!firstInput.value.trim() || firstInput.value.trim() === 'Ja')) {
       firstInput.value = defaultCreatorName(user);
@@ -105,9 +112,11 @@ function updateAuthBar(user) {
       renderRecentCases();
     }
   } else {
+    currentUser = null;
     signedOutCard.hidden = false;
     signedInCard.hidden = true;
     userLabel.textContent = '';
+    renderProfileUI({ syncInputs: true });
     if (!pendingInviteFromLink) resetAuthPrompt();
   }
 }
@@ -470,14 +479,20 @@ async function resumeRecentCase(item) {
 }
 
 function switchTab(tab = 'chats') {
-  const target = tab === 'create' || tab === 'join' ? tab : 'chats';
+  const target = tab === 'create' || tab === 'join' || tab === 'profile' ? tab : 'chats';
   const chatsHome = $('#chats-home-panel');
   if (chatsHome) chatsHome.hidden = target !== 'chats';
   $('#create-panel').hidden = target !== 'create';
   $('#join-panel').hidden = target !== 'join';
+  const profilePanel = $('#profile-panel');
+  if (profilePanel) profilePanel.hidden = target !== 'profile';
   if (target === 'join') {
     joinForm.hidden = false;
     $('#join-panel-title').textContent = 'Pripojiť sa cez odkaz';
+  } else if (target === 'profile') {
+    renderProfileUI({ syncInputs: true });
+    const statusEl = $('#profile-saved-status');
+    if (statusEl) statusEl.textContent = '';
   }
   clearMessage(loginError);
 }
@@ -525,7 +540,7 @@ function setLobbyBusy(busy) {
   lobbyBusy = busy;
   document
     .querySelectorAll(
-      '#google-signin-button, #google-signout-button, #toggle-advanced-button, #open-join-button, #back-to-create-button, #back-from-create-button, #open-create-fab, #empty-create-button, #empty-join-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-pin-form input, #join-pin-form button, .recent-item',
+      '#google-signin-button, #google-signout-button, #profile-button, #back-from-profile-button, #profile-save-button, #profile-photo-button, #profile-photo-remove, #toggle-advanced-button, #open-join-button, #back-to-create-button, #back-from-create-button, #open-create-fab, #empty-create-button, #empty-join-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-pin-form input, #join-pin-form button, .recent-item',
     )
     .forEach((element) => {
       element.disabled = busy;
@@ -1127,7 +1142,9 @@ async function openCase(caseId, user) {
     const isNew = eventType === 'INSERT' && !messages.has(id);
     if (isNew) manualChatMood = null;
     if (isNew && shouldNotify(message, currentUser?.id)) {
-      playPing();
+      if (loadProfile(currentUser?.id).soundEnabled !== false) {
+        playPing();
+      }
       showSystemNotification(message);
     }
     if (isNew && message.is_mediator && Date.now() - Date.parse(message.created_at) < 20000) confettiShower();
@@ -1352,6 +1369,250 @@ $('#google-signout-button').addEventListener('click', async () => {
   if (currentCase) await closeCase();
   await supabase.auth.signOut();
   updateAuthBar(null);
+});
+
+function applyAvatarElement(containerEl, imgEl, labelEl, display) {
+  if (!containerEl || !imgEl || !labelEl) return;
+  for (let i = 0; i < 6; i += 1) {
+    containerEl.classList.remove(`wa-av-${i}`);
+  }
+  containerEl.classList.add(`wa-av-${display.avatarColor}`);
+  imgEl.dataset.fallbackLabel = display.label;
+  imgEl.onerror = () => {
+    imgEl.hidden = true;
+    labelEl.textContent = imgEl.dataset.fallbackLabel || '?';
+    labelEl.hidden = false;
+  };
+  if (display.usePhoto && display.photoUrl) {
+    imgEl.src = display.photoUrl;
+    imgEl.hidden = false;
+    labelEl.hidden = true;
+  } else {
+    imgEl.hidden = true;
+    imgEl.removeAttribute('src');
+    labelEl.textContent = display.label;
+    labelEl.hidden = false;
+  }
+}
+
+function resizeImageToDataUrl(file, size = 160) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Obrázok sa nepodarilo načítať.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Neplatný formát obrázka.'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Plátno nie je dostupné.'));
+          return;
+        }
+        const side = Math.min(img.width, img.height);
+        const sx = Math.max(0, (img.width - side) / 2);
+        const sy = Math.max(0, (img.height - side) / 2);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatChatsBadge(count) {
+  if (count === 1) return '1 chat';
+  if (count >= 2 && count <= 4) return `${count} chaty`;
+  return `${count} chatov`;
+}
+
+async function refreshProfileNotifUI() {
+  const statusEl = $('#profile-notif-status');
+  const btn = $('#profile-notif-button');
+  if (!statusEl || !btn) return;
+  const status = await getPushPermissionStatus();
+  if (status === 'granted') {
+    statusEl.textContent = 'Povolené';
+    btn.hidden = true;
+  } else if (status === 'denied') {
+    statusEl.textContent = 'Blokované v nastaveniach';
+    btn.hidden = true;
+  } else if (status === 'prompt') {
+    statusEl.textContent = 'Vypnuté';
+    btn.hidden = false;
+    btn.disabled = false;
+    btn.textContent = 'Povoliť';
+  } else {
+    statusEl.textContent = 'Nepodporované v tomto prehliadači';
+    btn.hidden = true;
+  }
+}
+
+function renderProfileUI({ syncInputs = false } = {}) {
+  const profile = loadProfile(currentUser?.id);
+  const display = resolveProfileDisplay(currentUser, profile);
+
+  const userLabel = $('#auth-user-label');
+  if (userLabel && currentUser) {
+    userLabel.textContent = display.email || display.displayName || 'Prihlásený Google účet';
+  }
+
+  const profileBtn = $('#profile-button');
+  if (profileBtn) {
+    applyAvatarElement(profileBtn, $('#profile-btn-img'), $('#profile-btn-label'), display);
+    profileBtn.title = `Môj profil (${display.displayName})`;
+    profileBtn.setAttribute('aria-label', `Otvoriť profil: ${display.displayName}`);
+  }
+
+  applyAvatarElement($('#profile-hero-avatar'), $('#profile-hero-img'), $('#profile-hero-label'), display);
+
+  const heroName = $('#profile-hero-name');
+  if (heroName) heroName.textContent = display.displayName;
+
+  const heroEmail = $('#profile-hero-email');
+  if (heroEmail) heroEmail.textContent = display.email || 'Lokálny profil';
+
+  const heroStatus = $('#profile-hero-status');
+  if (heroStatus) {
+    heroStatus.textContent = display.statusText;
+    heroStatus.hidden = !display.statusText;
+  }
+
+  const chatsCountEl = $('#profile-chats-count');
+  if (chatsCountEl) chatsCountEl.textContent = formatChatsBadge(loadRecentCases().length);
+
+  const removePhotoBtn = $('#profile-photo-remove');
+  if (removePhotoBtn) removePhotoBtn.hidden = !display.hasCustomPhoto;
+
+  if (syncInputs) {
+    const nameInput = $('#profile-display-name');
+    if (nameInput && document.activeElement !== nameInput) {
+      nameInput.value = profile.displayName || '';
+      nameInput.placeholder = display.displayName || 'Ako sa máš zobrazovať';
+    }
+    const statusInput = $('#profile-status');
+    if (statusInput && document.activeElement !== statusInput) {
+      statusInput.value = profile.statusText || '';
+    }
+  }
+
+  document.querySelectorAll('#profile-color-picker [data-color]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(Number(btn.dataset.color) === display.avatarColor));
+  });
+  document.querySelectorAll('#profile-avatar-picker [data-mode]').forEach((btn) => {
+    const mode = btn.dataset.mode;
+    if (mode === 'custom') btn.hidden = !display.hasCustomPhoto;
+    if (mode === 'auto') btn.textContent = display.hasGooglePhoto ? 'Google fotka' : 'Predvolený';
+    btn.setAttribute('aria-pressed', String(mode === display.avatarMode));
+  });
+
+  const soundToggle = $('#profile-sound-toggle');
+  if (soundToggle) soundToggle.checked = display.soundEnabled;
+  const proToggle = $('#profile-pro-toggle');
+  if (proToggle) proToggle.checked = proModeEnabled;
+  const stickersToggle = $('#profile-stickers-toggle');
+  if (stickersToggle) stickersToggle.checked = perimeterStickersEnabled;
+
+  void refreshProfileNotifUI();
+}
+
+$('#profile-button')?.addEventListener('click', () => {
+  switchTab('profile');
+});
+
+$('#back-from-profile-button')?.addEventListener('click', () => {
+  switchTab('chats');
+  renderRecentCases();
+});
+
+$('#profile-photo-button')?.addEventListener('click', () => {
+  $('#profile-photo-input')?.click();
+});
+
+$('#profile-photo-input')?.addEventListener('change', async (event) => {
+  const input = event.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+  clearMessage(loginError);
+  try {
+    const customPhoto = await resizeImageToDataUrl(file, 160);
+    saveProfile({ customPhoto, avatarMode: 'custom' }, currentUser?.id);
+    renderProfileUI();
+    const statusEl = $('#profile-saved-status');
+    if (statusEl) statusEl.textContent = 'Vlastné logo uložené ✓';
+  } catch (error) {
+    showError(loginError, error);
+  } finally {
+    input.value = '';
+  }
+});
+
+$('#profile-photo-remove')?.addEventListener('click', () => {
+  saveProfile({ customPhoto: '', avatarMode: 'auto' }, currentUser?.id);
+  renderProfileUI();
+  const statusEl = $('#profile-saved-status');
+  if (statusEl) statusEl.textContent = 'Vlastné logo odstránené';
+});
+
+$('#profile-color-picker')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-color]');
+  if (!btn) return;
+  saveProfile({ avatarColor: Number(btn.dataset.color) }, currentUser?.id);
+  renderProfileUI();
+});
+
+$('#profile-avatar-picker')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-mode]');
+  if (!btn) return;
+  saveProfile({ avatarMode: btn.dataset.mode }, currentUser?.id);
+  renderProfileUI();
+});
+
+$('#profile-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const displayName = $('#profile-display-name')?.value || '';
+  const statusText = $('#profile-status')?.value || '';
+  saveProfile({ displayName, statusText }, currentUser?.id);
+  const firstInput = participantsInputs?.querySelector('input');
+  if (firstInput) firstInput.value = defaultCreatorName(currentUser);
+  renderProfileUI({ syncInputs: true });
+  const statusEl = $('#profile-saved-status');
+  if (statusEl) statusEl.textContent = 'Profil uložený ✓';
+});
+
+$('#profile-sound-toggle')?.addEventListener('change', (event) => {
+  saveProfile({ soundEnabled: event.target.checked }, currentUser?.id);
+});
+
+$('#profile-test-ping')?.addEventListener('click', () => {
+  playPing();
+});
+
+$('#profile-notif-button')?.addEventListener('click', async () => {
+  const btn = $('#profile-notif-button');
+  if (btn) btn.disabled = true;
+  await requestPushPermission();
+  await refreshProfileNotifUI();
+});
+
+$('#profile-pro-toggle')?.addEventListener('change', (event) => {
+  applyProMode(event.target.checked);
+});
+
+$('#profile-stickers-toggle')?.addEventListener('change', (event) => {
+  applyPerimeterStickers(event.target.checked);
+});
+
+$('#profile-clear-history')?.addEventListener('click', () => {
+  if (!window.confirm('Naozaj vymazať lokálny zoznam chatov z tohto zariadenia?')) return;
+  safeStorageRemove(localStorage, recentCasesKey);
+  renderRecentCases();
+  renderProfileUI();
+  const statusEl = $('#profile-saved-status');
+  if (statusEl) statusEl.textContent = 'História vymazaná';
 });
 
 $('#toggle-advanced-button').addEventListener('click', () => {
@@ -2871,6 +3132,8 @@ function applyProMode(enabled, { announce = false } = {}) {
     const label = toggleBtn.querySelector('.pro-toggle-label');
     if (label) label.textContent = proModeEnabled ? 'Viac ✓' : 'Viac';
   }
+  const profileProToggle = $('#profile-pro-toggle');
+  if (profileProToggle) profileProToggle.checked = proModeEnabled;
   messageInput.placeholder = 'Napíš správu…';
   const emptyCopy = $('#chat-empty-copy');
   if (emptyCopy) {
@@ -2900,6 +3163,8 @@ function applyPerimeterStickers(enabled) {
     btn.setAttribute('aria-pressed', String(perimeterStickersEnabled));
     btn.textContent = perimeterStickersEnabled ? 'Nálepky okolo: Zap' : 'Nálepky okolo: Vyp';
   }
+  const profileStickersToggle = $('#profile-stickers-toggle');
+  if (profileStickersToggle) profileStickersToggle.checked = perimeterStickersEnabled;
 }
 
 function initPerimeterStickers() {

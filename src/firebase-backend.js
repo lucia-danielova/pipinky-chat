@@ -149,6 +149,7 @@ function mapFirebaseUser(fbUser) {
     is_anonymous: Boolean(fbUser.isAnonymous),
     user_metadata: {
       display_name: fbUser.displayName || fbUser.email || 'Účastník',
+      avatar_url: fbUser.photoURL || '',
     },
   };
 }

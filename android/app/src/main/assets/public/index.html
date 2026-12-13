@@ -14,10 +14,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>Mediačný priestor</title>
-    <script type="module" crossorigin src="./assets/index-dLDoJv9P.js"></script>
+    <script type="module" crossorigin src="./assets/index-8rzPTczj.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/vendor-CQ6fmPA-.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-firebase-CpzZBc4p.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-DaW2PwT8.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-CTxMgehH.css">
   </head>
   <body>
     <main class="app-shell">
@@ -89,7 +89,17 @@
                   <div class="wa-home-actions">
                     <button id="open-join-button" class="wa-header-btn" type="button" title="Pripojiť sa cez pozývací odkaz">Odkaz</button>
                     <button id="lobby-analyze-button" class="wa-header-btn" type="button" title="Analyzovať skopírovaný rozhovor">Analýza</button>
-                    <button id="google-signout-button" class="wa-header-btn wa-header-btn-quiet" type="button">Odhlásiť</button>
+                    <button
+                      id="profile-button"
+                      class="wa-profile-btn wa-av-0"
+                      type="button"
+                      aria-label="Otvoriť môj profil"
+                      title="Môj profil"
+                    >
+                      <img id="profile-btn-img" class="wa-profile-btn-img" alt="" referrerpolicy="no-referrer" hidden />
+                      <span id="profile-btn-label" class="wa-profile-btn-label" aria-hidden="true">?</span>
+                      <span class="wa-profile-online-dot" aria-hidden="true"></span>
+                    </button>
                   </div>
                 </header>
 
@@ -224,6 +234,117 @@
                         <button id="join-pin-submit" class="button button-primary" type="submit">Vstúpiť</button>
                       </div>
                     </form>
+                  </div>
+                </div>
+              </div>
+
+              <div id="profile-panel" class="wa-subpanel wa-profile-panel" hidden>
+                <div class="wa-subpanel-head">
+                  <button id="back-from-profile-button" class="button button-quiet" type="button">← Späť</button>
+                  <h2>Profil</h2>
+                </div>
+
+                <div class="profile-hero">
+                  <div id="profile-hero-avatar" class="profile-hero-avatar wa-av-0">
+                    <img id="profile-hero-img" alt="" referrerpolicy="no-referrer" hidden />
+                    <span id="profile-hero-label" aria-hidden="true">?</span>
+                  </div>
+                  <div class="profile-hero-info">
+                    <h3 id="profile-hero-name" class="profile-hero-name">Účastník</h3>
+                    <p id="profile-hero-email" class="profile-hero-email"></p>
+                    <p id="profile-hero-status" class="profile-hero-status" hidden></p>
+                    <div class="profile-badges">
+                      <span id="profile-chats-count" class="profile-badge">0 chatov</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="profile-photo-actions">
+                  <input id="profile-photo-input" type="file" accept="image/*" hidden />
+                  <button id="profile-photo-button" class="button button-quiet button-sm" type="button">Nahrať vlastné logo</button>
+                  <button id="profile-photo-remove" class="button button-quiet button-sm" type="button" hidden>Odstrániť logo</button>
+                </div>
+
+                <form id="profile-form" class="profile-section">
+                  <h3>Vzhľad a meno</h3>
+                  <div class="field">
+                    <label for="profile-display-name">Meno v chate</label>
+                    <input id="profile-display-name" type="text" maxlength="40" autocomplete="name" placeholder="Ako sa máš zobrazovať" />
+                  </div>
+                  <div class="field">
+                    <label for="profile-status">Krátky status</label>
+                    <input id="profile-status" type="text" maxlength="80" placeholder="Napr. Poďme sa pokojne dohodnúť" />
+                  </div>
+                  <div class="field">
+                    <span class="field-label">Farba avataru</span>
+                    <div id="profile-color-picker" class="profile-swatches" role="group" aria-label="Farba avataru">
+                      <button type="button" class="profile-swatch wa-av-0" data-color="0" aria-label="Ružová" aria-pressed="false"></button>
+                      <button type="button" class="profile-swatch wa-av-1" data-color="1" aria-label="Fialová" aria-pressed="false"></button>
+                      <button type="button" class="profile-swatch wa-av-2" data-color="2" aria-label="Zelená" aria-pressed="false"></button>
+                      <button type="button" class="profile-swatch wa-av-3" data-color="3" aria-label="Modrá" aria-pressed="false"></button>
+                      <button type="button" class="profile-swatch wa-av-4" data-color="4" aria-label="Oranžová" aria-pressed="false"></button>
+                      <button type="button" class="profile-swatch wa-av-5" data-color="5" aria-label="Tyrkysová" aria-pressed="false"></button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="field-label">Ikona alebo logo</span>
+                    <div id="profile-avatar-picker" class="profile-mode-chips" role="group" aria-label="Ikona alebo logo">
+                      <button type="button" class="profile-mode-chip" data-mode="auto" aria-pressed="false">Google fotka</button>
+                      <button type="button" class="profile-mode-chip" data-mode="custom" aria-pressed="false">Vlastné logo</button>
+                      <button type="button" class="profile-mode-chip" data-mode="initials" aria-pressed="false">Iniciály</button>
+                      <button type="button" class="profile-mode-chip" data-mode="✨" aria-pressed="false">✨</button>
+                      <button type="button" class="profile-mode-chip" data-mode="🌸" aria-pressed="false">🌸</button>
+                      <button type="button" class="profile-mode-chip" data-mode="🌿" aria-pressed="false">🌿</button>
+                      <button type="button" class="profile-mode-chip" data-mode="🕊️" aria-pressed="false">🕊️</button>
+                      <button type="button" class="profile-mode-chip" data-mode="💜" aria-pressed="false">💜</button>
+                      <button type="button" class="profile-mode-chip" data-mode="☀️" aria-pressed="false">☀️</button>
+                    </div>
+                  </div>
+                  <div class="profile-save-row">
+                    <button id="profile-save-button" class="button button-primary" type="submit">Uložiť profil</button>
+                    <span id="profile-saved-status" class="profile-saved-status" aria-live="polite"></span>
+                  </div>
+                </form>
+
+                <div class="profile-section">
+                  <h3>Nastavenia a upozornenia</h3>
+                  <div class="profile-toggle-row">
+                    <label class="profile-toggle-label" for="profile-sound-toggle">
+                      <span>Zvuk nových správ</span>
+                    </label>
+                    <div class="profile-toggle-controls">
+                      <button id="profile-test-ping" class="button button-quiet button-sm" type="button">Test zvuku</button>
+                      <input id="profile-sound-toggle" class="profile-switch" type="checkbox" checked />
+                    </div>
+                  </div>
+                  <div class="profile-toggle-row">
+                    <div class="profile-toggle-label">
+                      <span>Upozornenia v zariadení</span>
+                      <small id="profile-notif-status" class="profile-notif-status">Kontrolujem…</small>
+                    </div>
+                    <button id="profile-notif-button" class="button button-quiet button-sm" type="button">Povoliť</button>
+                  </div>
+                  <div class="profile-toggle-row">
+                    <label class="profile-toggle-label" for="profile-pro-toggle">
+                      <span>Rozšírené funkcie (PRO)</span>
+                    </label>
+                    <input id="profile-pro-toggle" class="profile-switch" type="checkbox" />
+                  </div>
+                  <div class="profile-toggle-row">
+                    <label class="profile-toggle-label" for="profile-stickers-toggle">
+                      <span>Nálepky okolo chatu</span>
+                    </label>
+                    <input id="profile-stickers-toggle" class="profile-switch" type="checkbox" />
+                  </div>
+                </div>
+
+                <div class="profile-section profile-account-section">
+                  <h3>Účet a bezpečnosť</h3>
+                  <a href="./privacy.html" target="_blank" rel="noopener" class="profile-link">Ochrana súkromia (GDPR)</a>
+                  <p class="profile-help-note">Krízová pomoc: <strong>112</strong> · Linka pre obete násilia <strong>0800 212 212</strong></p>
+                  <div class="profile-account-actions">
+                    <button id="profile-clear-history" class="button button-quiet button-sm" type="button">Vymazať históriu v zariadení</button>
+                    <button id="google-signout-button" class="button button-danger-outline" type="button">Odhlásiť sa</button>
                   </div>
                 </div>
               </div>

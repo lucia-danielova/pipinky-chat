@@ -130,3 +130,45 @@ export async function notifyCasePush(caseId, senderName, messageText) {
     messageText: String(messageText).trim().slice(0, 300),
   });
 }
+
+export async function getPushPermissionStatus() {
+  try {
+    if (Capacitor?.isNativePlatform?.()) {
+      const perm = await PushNotifications.checkPermissions();
+      if (perm?.receive === 'granted') return 'granted';
+      if (perm?.receive === 'denied') return 'denied';
+      return 'prompt';
+    }
+    if (typeof Notification === 'undefined') return 'unsupported';
+    return Notification.permission === 'default' ? 'prompt' : Notification.permission;
+  } catch {
+    return 'unsupported';
+  }
+}
+
+export async function requestPushPermission() {
+  try {
+    if (Capacitor?.isNativePlatform?.()) {
+      const perm = await PushNotifications.requestPermissions();
+      if (perm?.receive === 'granted') {
+        await PushNotifications.createChannel?.({
+          id: 'messages',
+          name: 'Správy v chate',
+          description: 'Upozornenia na nové správy a odpovede mediátora',
+          importance: 5,
+          visibility: 1,
+          sound: 'default',
+          vibration: true,
+        }).catch(() => {});
+        await PushNotifications.register().catch(() => {});
+        return 'granted';
+      }
+      return perm?.receive === 'denied' ? 'denied' : 'prompt';
+    }
+    if (typeof Notification === 'undefined') return 'unsupported';
+    const result = await Notification.requestPermission();
+    return result === 'default' ? 'prompt' : result;
+  } catch {
+    return 'unsupported';
+  }
+}
