@@ -5,6 +5,8 @@ Mobilná a webová aplikácia pre pokojnú komunikáciu a riešenie konfliktov v
 ## Architektúra
 
 - **Frontend (`src/`, `index.html`)**: SPA v čistom JavaScripte + CSS s podporou PWA a Android Capacitor (`com.pipinky.chat`). Webová verzia beží na GitHub Pages (`https://lucia-danielova.github.io/pipinky-chat/`).
+- V každej miestnosti je dostupný panel **Súkromie**, ktorý vysvetľuje aktuálny stav E2EE a čo sa odosiela pri použití AI. Ak používateľ skúsi odoslať správu bez pripojenia, aplikácia ju ponechá v rozpísanom poli a po obnovení spojenia ponúkne ručné opätovné odoslanie.
+- Ukážkový rozhovor obsahuje krátkeho interaktívneho sprievodcu a každý účastník môže požiadať mediátora o kontrolu nestrannosti.
 - **Databáza a autentifikácia (`Firebase`)**:
   - Prihlasovanie cez Google (`@capacitor-firebase/authentication` na Androide, Firebase Auth Popup na webe) a rýchly anonymný vstup cez prezývku (`signInAnonymously`) pre pozvaných účastníkov.
   - Real-time synchronizácia miestností, správ, dohôd a členov v **Cloud Firestore** s offline lokálnou cache (`persistentLocalCache`) a voliteľným koncovým šifrovaním E2EE (`AES-256-GCM`, kľúč v `#` fragmente pozvánky).
@@ -42,7 +44,15 @@ Lokálne testovanie backendu vyžaduje premenné prostredia v `.env.local`:
 npm run check
 ```
 
-Spustí `eslint src server-lib tests`, jednotkové testy `node --test "tests/*.test.js"` (vrátane bezpečnostnej sady *Dirty Dozen* pre AI mediátora) a produkčný build `vite build`.
+Spustí `eslint src server-lib tests playwright.config.js`, jednotkové testy `node --test "tests/*.test.js"` (vrátane bezpečnostnej sady *Dirty Dozen* pre AI mediátora) a produkčný build `vite build`.
+
+Prehliadačový smoke test ukážkového rozhovoru:
+
+```powershell
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
 
 ## Android zostavenie (Capacitor)
 

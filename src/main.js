@@ -302,6 +302,8 @@ const exportDialog = $('#export-dialog');
 const deleteDialog = $('#delete-dialog');
 const analyzeDialog = $('#analyze-dialog');
 const imagePreviewDialog = $('#image-preview-dialog');
+const privacyDialog = $('#privacy-dialog');
+const demoGuideDialog = $('#demo-guide-dialog');
 const stickerDrawer = $('#sticker-drawer');
 const stickerButton = $('#sticker-button');
 const modeSelect = $('#mediator-mode-select');
@@ -311,6 +313,20 @@ const sessionCaseKey = 'mediation-active-case';
 const proModeStorageKey = 'pipinky-pro-mode-v1';
 const perimeterStickersKey = 'pipinky-perimeter-stickers-v1';
 const safetyNotice = 'Možné ohrozenie: uprednostnite bezpečie. Pri bezprostrednom nebezpečenstve kontaktujte miestne tiesňové služby.';
+const DEMO_GUIDE_STEPS = [
+  {
+    title: '1. Ukážkový chat',
+    copy: 'Správy tu vytvárajú ukážkoví účastníci. Môžeš napísať vlastnú vetu a vyskúšať, ako sa rozhovor mení — v deme sa nič neukladá.',
+  },
+  {
+    title: '2. Mediátor a nestrannosť',
+    copy: 'Mediátora spúšťaš ručne. Tlačidlom Skontrolovať nestrannosť môže ktorýkoľvek účastník požiadať o vyvážený pohľad na obe strany.',
+  },
+  {
+    title: '3. Súkromie a prestávka',
+    copy: 'V reálnej miestnosti nájdeš vysvetlenie šifrovania pod Súkromie. Prestávka je najprv len pre teba; môžeš ju tiež oznámiť ostatným.',
+  },
+];
 const timeFormatter = new Intl.DateTimeFormat('sk-SK', { hour: '2-digit', minute: '2-digit' });
 const passwordWords = ['pokoj', 'most', 'cesta', 'slovo', 'dohoda', 'ticho', 'svetlo', 'dovera', 'krok', 'voda'];
 
@@ -327,6 +343,8 @@ let coachSuggestion = '';
 let timeoutTimer;
 let selectedPauseMinutes = 1;
 let pauseAnnounced = false;
+let offlineRetryAvailable = false;
+let demoGuideIndex = 0;
 let caseVersion = 0;
 let lobbyBusy = false;
 let joinedParticipants = [];
@@ -1181,6 +1199,7 @@ function renderCase(data) {
   $('#case-title-display').textContent = data.title;
   $('#case-code-badge').textContent = data.case_code;
   $('#current-user').textContent = currentParticipant;
+  syncPrivacyPanel();
   updateRoomSubtitle();
   const pace = {
     calm: 'Pokojné tempo',
@@ -2350,6 +2369,36 @@ function exitDemoMode({ startSignIn = false } = {}) {
   });
 }
 
+function renderDemoGuideStep() {
+  const step = DEMO_GUIDE_STEPS[demoGuideIndex];
+  if (!step) return;
+  $('#demo-guide-title').textContent = step.title;
+  $('#demo-guide-copy').textContent = step.copy;
+  $('#demo-guide-progress').textContent = `Krok ${demoGuideIndex + 1} z ${DEMO_GUIDE_STEPS.length}`;
+  $('#demo-guide-previous').disabled = demoGuideIndex === 0;
+  const isLastStep = demoGuideIndex === DEMO_GUIDE_STEPS.length - 1;
+  $('#demo-guide-next').hidden = isLastStep;
+  $('#demo-guide-done').hidden = !isLastStep;
+}
+
+function openDemoGuide() {
+  demoGuideIndex = 0;
+  renderDemoGuideStep();
+  if (!demoGuideDialog.open) demoGuideDialog.showModal();
+}
+
+$('#demo-guide-button')?.addEventListener('click', openDemoGuide);
+$('#demo-guide-close')?.addEventListener('click', () => demoGuideDialog.close());
+$('#demo-guide-previous')?.addEventListener('click', () => {
+  demoGuideIndex = Math.max(0, demoGuideIndex - 1);
+  renderDemoGuideStep();
+});
+$('#demo-guide-next')?.addEventListener('click', () => {
+  demoGuideIndex = Math.min(DEMO_GUIDE_STEPS.length - 1, demoGuideIndex + 1);
+  renderDemoGuideStep();
+});
+$('#demo-guide-done')?.addEventListener('click', () => demoGuideDialog.close());
+
 $('#lobby-demo-button')?.addEventListener('click', () => {
   startDemoMode();
 });
@@ -3474,6 +3523,39 @@ $('#mediate-button').addEventListener('click', () => {
   void mediate();
 });
 
+$('#neutrality-check-button').addEventListener('click', () => {
+  void mediate('Skontroluj, či je doterajšie zhrnutie jednostranné, a vyvážene zachyť potreby oboch strán.');
+});
+
+function syncPrivacyPanel() {
+  const e2eeActive = Boolean(currentCase?.id && loadRoomE2eeKey(currentCase.id));
+  const status = $('#privacy-e2ee-state');
+  const detail = $('#privacy-e2ee-detail');
+  const aiDetail = $('#privacy-ai-detail');
+  if (!status || !detail || !aiDetail) return;
+
+  if (isDemoMode) {
+    status.textContent = 'Ukážkový rozhovor — šifrovanie a ukladanie sa nepoužívajú.';
+    detail.textContent = 'Dáta v deme sú len ukážkové a zostávajú v tejto ukážke.';
+    aiDetail.textContent = 'Odpovede mediátora v deme sú nasimulované v zariadení; nič sa neposiela na AI server.';
+    return;
+  }
+
+  status.textContent = e2eeActive ? 'Koncové šifrovanie je zapnuté.' : 'Koncové šifrovanie nie je zapnuté.';
+  detail.textContent = e2eeActive
+    ? 'Text správ sa šifruje v zariadení pred uložením. Kľúč je súčasťou pozývacieho odkazu — zdieľaj ho len s účastníkom rozhovoru.'
+    : 'Text správ sa ukladá v databáze bez dodatočného koncového šifrovania.';
+  aiDetail.textContent =
+    'Keď ručne zavoláš AI mediátora, použije sa najviac posledných 12 správ a kontext prípadu; súkromný kouč spracuje návrh, ktorý mu odošleš. Obsah požiadavky sa odošle na server mediátora a AI službu. E2EE chráni uložené správy, nie obsah odoslaný na spracovanie AI.';
+}
+
+$('#privacy-button').addEventListener('click', () => {
+  syncPrivacyPanel();
+  if (!privacyDialog.open) privacyDialog.showModal();
+});
+$('#privacy-close').addEventListener('click', () => privacyDialog.close());
+$('#privacy-done').addEventListener('click', () => privacyDialog.close());
+
 function showInlineCrisisBanner() {
   const banner = $('#crisis-inline-banner');
   if (banner) banner.hidden = false;
@@ -3483,8 +3565,30 @@ function syncOfflineBanner() {
   const banner = $('#offline-status-banner');
   if (!banner) return;
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  banner.hidden = !isOffline;
+  const copy = $('#offline-status-copy');
+  const retry = $('#offline-send-retry');
+  const hasDraft = Boolean(messageInput.value.trim() || pendingAttachment);
+  const showRetry = !isOffline && offlineRetryAvailable && hasDraft;
+  banner.hidden = !isOffline && !showRetry;
+  if (copy) {
+    copy.textContent = isOffline
+      ? '📡 Ste offline. Správy neboli odoslané; rozpísaný text zostáva v poli správy.'
+      : 'Pripojenie je späť. Skontroluj rozpísanú správu a odošli ju znova.';
+  }
+  if (retry) retry.hidden = !showRetry;
 }
+
+$('#offline-send-retry').addEventListener('click', () => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  offlineRetryAvailable = false;
+  syncOfflineBanner();
+  $('#message-form').requestSubmit();
+});
+
+messageInput.addEventListener('input', () => {
+  if (!messageInput.value.trim() && !pendingAttachment) offlineRetryAvailable = false;
+  syncOfflineBanner();
+});
 
 function clearSendCooldown() {
   clearInterval(sendCooldownTimer);
@@ -3540,6 +3644,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', syncOfflineBanner);
   window.addEventListener('offline', syncOfflineBanner);
 }
+syncOfflineBanner();
 
 function updateCharCounter() {
   const pill = $('#char-counter-pill');
@@ -3659,6 +3764,11 @@ $('#message-form').addEventListener('submit', async (event) => {
   const textToSend =
     (message ? `${quotePrefix}${message}` : '') ||
     encodeAttachmentLabel({ kind: attachment.kind, fileName: attachment.file_name });
+  if (!isDemoMode && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    offlineRetryAvailable = true;
+    syncOfflineBanner();
+    return;
+  }
   if (detectClientCrisisSignal(textToSend).triggered) {
     showInlineCrisisBanner();
   }
@@ -3746,6 +3856,8 @@ $('#message-form').addEventListener('submit', async (event) => {
       ...(attachment ? { structured_data: attachment } : {}),
     });
     if (error) throw error;
+    offlineRetryAvailable = false;
+    syncOfflineBanner();
     triggerHaptic('light');
     sessionSentMessageCount += 1;
     maybeShowPwaInstallBanner();

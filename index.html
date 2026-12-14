@@ -391,6 +391,7 @@
         <div id="demo-mode-banner" class="demo-mode-banner" role="status" hidden>
           <span class="demo-mode-text">✨ Ukážkový režim nanečisto — nič sa neukladá</span>
           <div class="demo-mode-actions">
+            <button id="demo-guide-button" class="demo-banner-btn" type="button">Sprievodca</button>
             <button id="demo-exit-signin-btn" class="demo-banner-btn" type="button">Prihlásiť sa</button>
             <button id="demo-exit-btn" class="demo-banner-close" type="button" aria-label="Ukončiť ukážku">×</button>
           </div>
@@ -410,6 +411,7 @@
               <div class="case-meta-line">
                 <span id="room-participant-count" class="room-subtitle">1 účastník</span>
                 <span id="e2ee-status-badge" class="e2ee-status-badge" hidden title="Koncové šifrovanie AES-256-GCM je aktívne">🔒 E2EE</span>
+                <button id="privacy-button" class="privacy-info-button" type="button" aria-label="Informácie o súkromí v tomto rozhovore">Súkromie</button>
                 <span id="room-invited-badge" class="room-invited-badge" hidden title="Pozvánka odoslaná — čaká sa na pripojenie" aria-label="Pozvaný ďalší účastník">
                   <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
@@ -481,7 +483,8 @@
         </button>
 
         <div id="offline-status-banner" class="offline-status-banner" role="status" hidden>
-          <span>📡 Ste offline — rozpísaný text je bezpečne uložený v zariadení.</span>
+          <span id="offline-status-copy">📡 Ste offline. Správy neboli odoslané; rozpísaný text zostáva v poli správy.</span>
+          <button id="offline-send-retry" class="button button-outline button-sm" type="button" hidden>Odoslať rozpísanú správu</button>
         </div>
 
         <nav class="phase-stepper pro-only" aria-label="Fázy riešenia sporu">
@@ -873,6 +876,7 @@
               </svg>
               <span class="mediator-label">Zavolať mediátora</span>
             </button>
+            <button id="neutrality-check-button" class="button button-quiet neutrality-check-button" type="button" aria-label="Požiadať AI mediátora o kontrolu nestrannosti">Skontrolovať nestrannosť</button>
             <div class="mediator-tools">
               <label class="sr-only" for="mediator-mode-select">Režim mediátora</label>
               <select id="mediator-mode-select" aria-label="Režim mediátora">
@@ -924,6 +928,50 @@
         </div>
       </div>
     </section>
+
+    <dialog id="privacy-dialog" class="modal-dialog modal-dialog-wide" aria-labelledby="privacy-title">
+      <div class="lobby-form">
+        <div class="invite-modal-header">
+          <div>
+            <p class="eyebrow">Ochrana rozhovoru</p>
+            <h2 id="privacy-title">Súkromie a spracovanie údajov</h2>
+          </div>
+          <button id="privacy-close" class="icon-button" type="button" aria-label="Zavrieť informácie o súkromí">×</button>
+        </div>
+        <section class="privacy-fact">
+          <h3>Šifrovanie správ</h3>
+          <p id="privacy-e2ee-state" role="status"></p>
+          <p id="privacy-e2ee-detail"></p>
+        </section>
+        <section class="privacy-fact">
+          <h3>Keď použiješ AI</h3>
+          <p id="privacy-ai-detail"></p>
+        </section>
+        <section class="privacy-fact">
+          <h3>Odstránenie rozhovoru</h3>
+          <p>V menu ⋯ môžeš natrvalo zmazať miestnosť vrátane jej správ a dohôd. Túto zmenu uvidia všetci účastníci.</p>
+        </section>
+        <a href="./privacy.html" target="_blank" rel="noopener" class="profile-link">Prečítať úplné zásady ochrany súkromia</a>
+        <div class="modal-actions">
+          <button id="privacy-done" class="button button-primary" type="button">Rozumiem</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="demo-guide-dialog" class="modal-dialog" aria-labelledby="demo-guide-title" aria-describedby="demo-guide-copy">
+      <div class="lobby-form">
+        <p class="eyebrow">Rýchly sprievodca</p>
+        <h2 id="demo-guide-title"></h2>
+        <p id="demo-guide-copy" class="modal-subtitle"></p>
+        <p id="demo-guide-progress" class="privacy-note" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button id="demo-guide-close" class="button button-quiet" type="button">Zavrieť</button>
+          <button id="demo-guide-previous" class="button button-outline" type="button">Späť</button>
+          <button id="demo-guide-next" class="button button-primary" type="button">Ďalej</button>
+          <button id="demo-guide-done" class="button button-primary" type="button" hidden>Hotovo</button>
+        </div>
+      </div>
+    </dialog>
 
     <div id="timeout-overlay" class="timeout-overlay" hidden>
       <section class="timeout-dialog" role="dialog" aria-modal="true" aria-labelledby="timeout-title" aria-describedby="timeout-description">
