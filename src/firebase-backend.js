@@ -329,7 +329,11 @@ async function requestGeminiMediator({
   transcriptText = '',
 }) {
   const apiBase = (import.meta.env?.VITE_MEDIATOR_API_URL || '').replace(/\/+$/, '');
-  const endpoint = apiBase ? `${apiBase}/api/mediate` : '/api/mediate';
+  const endpoint = !apiBase
+    ? '/api/mediate'
+    : /\/(api\/mediate|functions\/v1\/mediate)$/i.test(apiBase)
+      ? apiBase
+      : `${apiBase}/api/mediate`;
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
