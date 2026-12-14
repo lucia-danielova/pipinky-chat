@@ -46,13 +46,11 @@ Najrýchlejšia cesta bez inštalácie Android Studia je nechať GitHub Actions 
    ```powershell
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("mediacny-release.jks")) | Set-Clipboard
    ```
-3. V GitHub repozitári otvor **Settings → Secrets and variables → Actions** a pridaj tieto 4 secrets:
-   - `ANDROID_KEYSTORE_BASE64` = obsah zo schránky
-   - `ANDROID_KEYSTORE_PASSWORD` = tvoje heslo ku keystore
-   - `ANDROID_KEY_ALIAS` = `mediacny`
-   - `ANDROID_KEY_PASSWORD` = tvoje heslo ku kľúču
-4. V záložke **Actions → Build Android APK & Release AAB** klikni na **Run workflow**.
-5. Po dokončení zíď dole do **Artifacts** a stiahni `pipinky-chat-android-release-aab` (vnútri je `app-release.aab`).
+3. *(Hlavná cesta bez manuálnej práce v Android Studiu je GitHub Actions workflow **Build Android APK & Release AAB** — pri každom pushi automaticky zvýši `versionCode` podľa `github.run_number`, napr. `59`, a nastaví `versionName` `1.0.<run_number>`. V GitHub repozitári otvor **Settings → Secrets and variables → Actions** a over tieto secrets:)*
+   - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+   - `ANDROID_GOOGLE_SERVICES_JSON_BASE64`
+   - `VITE_MEDIATOR_API_URL` (`https://mediacny-priestor.onrender.com`)
+4. V záložke **Actions → Build Android APK & Release AAB** nájdeš po každom behu v **Artifacts** podpísaný `app-release.aab` (pre Google Play) aj `app-release.apk`.
 
 *(Alternatíva cez Android Studio: `npm.cmd run android:sync`, potom `npm.cmd run android:open` → Build → Generate Signed App Bundle / APK → Android App Bundle.)*
 
@@ -62,31 +60,36 @@ Najrýchlejšia cesta bez inštalácie Android Studia je nechať GitHub Actions 
 
 ### Záznam v obchode
 - **Názov aplikácie:** `Mediačný priestor – AI mediátor`
-- **Krátky popis (76 / 80 znakov):** `Súkromný chat s AI mediátorom a koučom pre pokojné riešenie sporov a dohody.`
+- **Krátky popis (78 / 80 znakov):** `Súkromný chat s AI mediátorom, koučom a E2EE šifrovaním pre pokojné dohody.`
 - **Úplný popis:**
 ```text
 Mediačný priestor je súkromné a bezpečné miesto pre rozhovory, v ktorých si chcete porozumieť a dospieť k férovej dohode — či už ide o partnerské nedorozumenie, rodinu, spolubývajúcich alebo pracovný tím.
 
 Čo aplikácia ponúka:
-• Súkromná miestnosť na 1 klik: Pošli pozývací odkaz cez WhatsApp alebo správu a píšte spolu okamžite.
-• AI Mediátor: Nestranný pomocník založený na princípoch nenásilnej komunikácie (NVC), ktorý pomôže pomenovať fakty, emócie a potreby oboch strán a navrhne konkrétnu dohodu.
-• Súkromný kouč: Osobný priestor, ktorý vidíš iba ty — pomôže ti pokojne preformulovať správu predtým, než ju odošleš do spoločného chatu.
-• Návrhy a hlasovanie o dohodách: Zaznamenajte si spoločné riešenia a potvrďte ich jedným klepnutím.
-• Zápisnica a úplné zmazanie: Rozhovor si môžeš kedykoľvek exportovať do PDF alebo celú miestnosť navždy zmazať.
-• Okamžité upozornenia: Pípnutie a push notifikácie pri novej správe.
+• Vstup cez pozývací odkaz za pár sekúnd: Pošli pozývací odkaz cez WhatsApp alebo správu — druhá strana sa môže pripojiť okamžite cez prezývku alebo Google účet.
+• Zjemnenie tónu pred odoslaním & Súkromný kouč: Osobný priestor, ktorý vidíš iba ty — pomôže ti pokojne preformulovať ostrú vetu ešte predtým, než ju odošleš.
+• AI Mediátor: Nestranný pomocník založený na princípoch nenásilnej komunikácie (NVC), ktorý pomôže pomenovať fakty a potreby oboch strán a navrhne konkrétnu dohodu.
+• Kyvadlová diplomacia (Naslepo): Obaja napíšu svoj pohľad oddelene bez toho, aby videli text druhého, a AI vytvorí spoločnú kartu zhody.
+• Koncové šifrovanie (E2EE) & Auto-vymazanie (TTL): Kľúč ostáva len v odkaze (#) a prípad sa po dohode automaticky vymaže po zvolenej lehote.
+• Hlasový prepis do pokojného textu, prílohy & Karta dohody (PNG / PDF): Zaznamenajte si riešenia a stiahnite si čistú kartu schválenej dohody.
+• Nahlásenie AI odpovedí a krízový istič: Každú AI odpoveď možno jedným klikom nahlásiť a pri hrozbe násilia aplikácia okamžite zobrazí tiesňové kontakty (112, 0800 212 212).
 
 Upozornenie: Aplikácia nenahrádza lekársku, psychologickú, právnu ani krízovú pomoc.
 ```
 
-### Povinné nastavenia v Play Console
+### Povinné nastavenia v Play Console (AIGC & Prístup)
 - **Zásady ochrany osobných údajov (Privacy Policy URL):**
   `https://lucia-danielova.github.io/pipinky-chat/privacy.html`
 - **Prístup k aplikácii (App access):**
-  Vyber *All or some functionality is restricted* a zadaj testovací Google účet (e-mail a heslo testovacieho účtu) + poznámku pre kontrolóra, ako si vytvorí miestnosť jedným klikom.
+  Vyber *All or some functionality is restricted* a pre kontrolóra Googlu uveď oba spôsoby overenia:
+  1. **Rýchle okamžité otestovanie bez účtu:** Na úvodnej obrazovke kliknite na *„✨ Vyskúšať ukážkový rozhovor bez prihlásenia“* — otvorí sa plne funkčný interaktívny ukážkový rozhovor (*Zjemniť tón*, *AI Mediátor*, *Súkromný kouč*, *Naslepo*).
+  2. **Testovací prístup do živej miestnosti:** Vytvorte testovací Google účet (alebo testovací pozývací odkaz `#invite=MED-...` + heslo / vstup cez prezývku) a vložte e-mail a heslo testovacieho účtu do formulára Play Console.
+- **Generatívna umelá inteligencia (AIGC Policy):**
+  Každá správa od AI mediátora má viditeľný odznak **AI · čl. 50** a vstavané tlačidlo **🚩 Nahlásiť**, ktoré ukladá hlásenia na server (`ai_reports`).
 - **Zabezpečenie údajov (Data safety):**
-  - Zbierané údaje: E-mailová adresa, Meno, Identifikátory používateľa (UID), Správy v aplikácii (účet a funkcionalita aplikácie), Token zariadenia pre notifikácie.
-  - Údaje sú šifrované pri prenose (HTTPS).
-  - Používatelia môžu požiadať o zmazanie údajov (v aplikácii cez „Zmazať chat“ alebo e-mailom).
-  - Údaje sa nezdieľajú s tretími stranami na reklamu.
+  - Zbierané údaje: E-mailová adresa a meno (pri Google prihlásení; pri vstupe hosťa iba prezývka), UID, správy v aplikácii (pri zapnutom E2EE šifrované v zariadení), technický token zariadenia pre FCM notifikácie.
+  - Údaje sú šifrované pri prenose (HTTPS) a voliteľne šifrované E2EE (`AES-256-GCM`).
+  - Používatelia môžu miestnosť natrvalo zmazať jedným kliknutím (*Zmazať miestnosť*) alebo nastaviť automatické TTL vymazanie (7 / 14 dní).
+  - Údaje sa nezdieľajú s tretími stranami na reklamu ani na trénovanie AI modelov.
 - **Uzavreté testovanie (pre osobný vývojársky účet):**
-  Nahraj `app-release.aab` do **Testovanie → Uzavreté testovanie**, pridaj aspoň 12 testerov a nechaj ich aplikáciu aktívne používať 14 dní pred spustením do produkcie.
+  Nahraj `app-release.aab` do **Testovanie → Uzavreté testovanie**, pridaj 14–15 reálnych testerov (rezerva nad povinných 12) a nechaj ich aplikáciu pravidne otvárať počas 14 po sebe idúcich dní.
