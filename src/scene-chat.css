@@ -2067,4 +2067,65 @@ html[data-theme='dark'] .coach-drawer .privacy-note {
   font-style: italic;
 }
 
+.chat-frame-shell,
+.case-header,
+.demo-mode-banner,
+.topic-anchor-bar,
+.conversation,
+.chat-dock {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.chat-frame-shell {
+  overflow-x: hidden;
+}
+
+@media (max-width: 640px) {
+  .demo-mode-banner {
+    flex-wrap: wrap;
+    padding: 6px 10px;
+  }
+
+  .case-header .case-details,
+  .case-header .case-meta-line {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  #case-title-display {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .case-header .header-blind-btn {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .case-header .header-blind-btn::before {
+    content: '🤝';
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .case-header .header-sound-btn {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0;
+    font-size: 14px;
+  }
+
+  .case-header .button-invite {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+}
+
+
 
