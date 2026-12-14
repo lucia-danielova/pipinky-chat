@@ -31,6 +31,80 @@ import { describeStickerMessage } from './stickers.js';
 import { sanitizeAttachmentStructuredData } from './attachments.js';
 import { formatPauseAnnouncement, sanitizeReactionStructuredData } from './conflict-tools.js';
 import { sanitizeVoiceStructuredData } from './voice.js';
+import { decryptMessageText, encryptMessageText, isEncryptedText, loadRoomE2eeKey } from './e2ee.js';
+
+const MEMBER_ALIAS_KEY = 'pipinky_member_aliases_v1';
+let lastHealthWarmupAt = 0;
+
+function readAliasMap() {
+  try {
+    const raw = globalThis.localStorage?.getItem(MEMBER_ALIAS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getMemberAlias(caseId, uid) {
+  if (!caseId || !uid) return '';
+  const map = readAliasMap();
+  const val = map[`${caseId}:${uid}`];
+  return typeof val === 'string' ? val.trim().slice(0, 60) : '';
+}
+
+export function saveMemberAlias(caseId, uid, displayName) {
+  const clean = typeof displayName === 'string' ? displayName.trim().slice(0, 60) : '';
+  if (!caseId || !uid || !clean) return;
+  try {
+    const map = readAliasMap();
+    map[`${caseId}:${uid}`] = clean;
+    globalThis.localStorage?.setItem(MEMBER_ALIAS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function warmUpMediatorApi() {
+  const now = Date.now();
+  if (now - lastHealthWarmupAt < 60_000) return;
+  lastHealthWarmupAt = now;
+  const apiBase = (import.meta.env?.VITE_MEDIATOR_API_URL || '').replace(/\/+$/, '');
+  const endpoint = apiBase ? `${apiBase}/api/health` : '/api/health';
+  fetch(endpoint, { method: 'GET' }).catch(() => {});
+}
+
+function sanitizeSpecialStructuredData(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  if (data.kind === 'member_alias') {
+    const displayName = String(data.displayName || '').trim().slice(0, 60);
+    const slotName = String(data.slotName || '').trim().slice(0, 60);
+    const uid = String(data.uid || '').trim().slice(0, 128);
+    if (!displayName || !uid) return null;
+    return { kind: 'member_alias', slotName, displayName, uid };
+  }
+  if (data.kind === 'blind_entry') {
+    const roundId = String(data.roundId || '').trim().slice(0, 64);
+    const topic = String(data.topic || '').trim().slice(0, 120);
+    const senderName = String(data.senderName || '').trim().slice(0, 60);
+    const uid = String(data.uid || '').trim().slice(0, 128);
+    if (!roundId || !uid) return null;
+    return { kind: 'blind_entry', roundId, topic, senderName, uid };
+  }
+  return null;
+}
+
+async function decryptMappedMessage(mapped) {
+  if (!mapped) return mapped;
+  if (mapped.structured_data?.kind === 'member_alias' && mapped.structured_data.uid && mapped.structured_data.displayName) {
+    saveMemberAlias(mapped.case_id, mapped.structured_data.uid, mapped.structured_data.displayName);
+  }
+  if (!isEncryptedText(mapped.message)) return mapped;
+  const roomKey = loadRoomE2eeKey(mapped.case_id);
+  const dec = await decryptMessageText(mapped.message, roomKey);
+  return { ...mapped, message: dec.text, e2ee_encrypted: true, e2ee_locked: !dec.ok };
+}
 
 const app = initializeApp(firebaseConfig);
 function createResilientDb() {
@@ -259,9 +333,9 @@ async function requestGeminiMediator({
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
-      'X-Client-Version': CLIENT_CONTRACT_VERSION,
     },
     body: JSON.stringify({
+      clientVersion: CLIENT_CONTRACT_VERSION,
       caseId: caseRecord?.id || '',
       action,
       mode,
@@ -269,7 +343,7 @@ async function requestGeminiMediator({
       title: caseRecord?.title || 'Skopírovaný rozhovor',
       participants: caseRecord?.participants || [],
       caseMemory: caseRecord?.case_memory || {},
-      messages: messages.slice(-25).map((m) => ({
+      messages: messages.slice(-12).map((m) => ({
         sender_name: m.sender_name,
         message: describeStickerMessage(m.message),
         is_mediator: m.is_mediator,
@@ -620,7 +694,7 @@ export function createFirebaseClient() {
         const nowTs = serverTimestamp();
         if (alreadyMember) {
           batch.update(memberRef, {
-            participantName: memberDisplayName,
+            participantName,
             online: true,
             updatedAt: nowTs,
           });
@@ -628,7 +702,7 @@ export function createFirebaseClient() {
           batch.set(memberRef, {
             uid: user.id,
             caseId: invite.caseId,
-            participantName: memberDisplayName,
+            participantName,
             joinProof,
             online: true,
             joinedAt: nowTs,
@@ -649,7 +723,33 @@ export function createFirebaseClient() {
           handleFirestoreError(error, OperationType.WRITE, `cases/${invite.caseId}/members/${user.id}`);
         }
 
-        return { data: baseResult, error: null };
+        if (customDisplayName && customDisplayName !== participantName) {
+          saveMemberAlias(invite.caseId, user.id, customDisplayName);
+          const aliasMsgId = nextMessageId();
+          const aliasBatch = writeBatch(db);
+          aliasBatch.set(doc(db, 'cases', invite.caseId, 'messages', aliasMsgId), {
+            id: aliasMsgId,
+            caseId: invite.caseId,
+            authorUid: user.id,
+            senderId: user.id,
+            senderName: customDisplayName,
+            message: `${customDisplayName} sa pripojil/a do rozhovoru.`,
+            isMediator: false,
+            messageType: 'system',
+            agreementId: null,
+            structuredData: {
+              kind: 'member_alias',
+              slotName: participantName,
+              displayName: customDisplayName,
+              uid: user.id,
+            },
+            createdAtMs: Date.now(),
+            createdAt: serverTimestamp(),
+          });
+          await aliasBatch.commit().catch(() => {});
+        }
+
+        return { data: { ...baseResult, display_name: memberDisplayName, slot_name: participantName }, error: null };
       }
 
       if (name === 'propose_agreement') {
@@ -963,11 +1063,13 @@ export function createFirebaseClient() {
             if (isPermissionError(error)) return { data: singleMode ? null : [], error: null };
             handleFirestoreError(error, OperationType.GET, path);
           }
+          const rawSlotName = snap.exists() ? snap.data().participantName : '';
           const row = snap.exists()
             ? {
                 case_id: snap.data().caseId,
                 user_id: snap.data().uid,
-                participant_name: snap.data().participantName,
+                slot_name: rawSlotName,
+                participant_name: getMemberAlias(caseId, userId) || rawSlotName,
                 joined_at: toIso(snap.data().joinedAt),
               }
             : null;
@@ -997,6 +1099,7 @@ export function createFirebaseClient() {
             rows.sort((a, b) => (orderSpec.ascending ? Number(a.id) - Number(b.id) : Number(b.id) - Number(a.id)));
           }
           if (maxRows !== null) rows = rows.slice(0, maxRows);
+          rows = await Promise.all(rows.map(decryptMappedMessage));
           return { data: singleMode ? rows[0] ?? null : rows, error: null };
         }
 
@@ -1099,7 +1202,8 @@ export function createFirebaseClient() {
           }
 
           const validatedStructured = payload.structured_data
-            ? sanitizeVoiceStructuredData(payload.structured_data) ||
+            ? sanitizeSpecialStructuredData(payload.structured_data) ||
+              sanitizeVoiceStructuredData(payload.structured_data) ||
               sanitizeAttachmentStructuredData(payload.structured_data) ||
               sanitizeReactionStructuredData(payload.structured_data)
             : null;
@@ -1107,7 +1211,21 @@ export function createFirebaseClient() {
             return { data: null, error: buildError('Príloha je príliš veľká alebo má nepodporovaný formát.') };
           }
 
-          const participantName = memberSnap.data().participantName;
+          const customSenderName =
+            typeof payload.sender_name === 'string' ? payload.sender_name.trim().slice(0, 60) : '';
+          const participantName =
+            customSenderName || getMemberAlias(caseId, user.id) || memberSnap.data().participantName;
+          const roomKey = loadRoomE2eeKey(caseId);
+          let storedText = text;
+          if (roomKey && !isEncryptedText(text)) {
+            storedText = await encryptMessageText(text, roomKey);
+            if (storedText.length > 2000) {
+              return {
+                data: null,
+                error: buildError('Šifrovaná správa presiahla limit znakov — skráť text približne na 1 400 znakov.'),
+              };
+            }
+          }
           const messageId = nextMessageId();
           const nowTs = serverTimestamp();
 
@@ -1118,7 +1236,7 @@ export function createFirebaseClient() {
             authorUid: user.id,
             senderId: user.id,
             senderName: participantName,
-            message: text,
+            message: storedText,
             isMediator: false,
             messageType: 'chat',
             agreementId: null,
@@ -1247,9 +1365,12 @@ export function createFirebaseClient() {
               if (!active) return;
               snapshot.docChanges().forEach((change) => {
                 const mapped = mapMessageDoc(change.doc.data());
-                if (change.type === 'added') dispatch('chat_messages', 'INSERT', mapped);
-                else if (change.type === 'modified') dispatch('chat_messages', 'UPDATE', mapped);
-                else if (change.type === 'removed') dispatch('chat_messages', 'DELETE', null, mapped);
+                void decryptMappedMessage(mapped).then((decrypted) => {
+                  if (!active) return;
+                  if (change.type === 'added') dispatch('chat_messages', 'INSERT', decrypted);
+                  else if (change.type === 'modified') dispatch('chat_messages', 'UPDATE', decrypted);
+                  else if (change.type === 'removed') dispatch('chat_messages', 'DELETE', null, decrypted);
+                });
               });
             },
             (error) => {
@@ -1291,14 +1412,17 @@ export function createFirebaseClient() {
               snapshot.docs.forEach((d) => {
                 const data = d.data();
                 if (data.participantName) {
+                  const display = getMemberAlias(caseId, d.id) || data.participantName;
                   membersList.push({
                     uid: d.id,
-                    participant_name: data.participantName,
+                    slot_name: data.participantName,
+                    participant_name: display,
                     online: Boolean(data.online),
                   });
                 }
                 if (data.online) {
-                  peers[d.id] = [{ participant_name: data.participantName }];
+                  const display = getMemberAlias(caseId, d.id) || data.participantName;
+                  peers[d.id] = [{ participant_name: display }];
                 }
               });
               currentPeers = peers;
@@ -1409,12 +1533,21 @@ export function createFirebaseClient() {
         return { data: null, error: buildFunctionError('Neplatné údaje požiadavky mediátora.', 400) };
       }
 
+      const fbUser = auth.currentUser;
       let caseSnap;
       let memberSnap;
+      let membersSnap;
+      let msgSnaps;
+      let idToken = '';
       try {
-        [caseSnap, memberSnap] = await Promise.all([
+        [caseSnap, memberSnap, membersSnap, msgSnaps, idToken] = await Promise.all([
           getDoc(doc(db, 'cases', body.caseId)),
           getDoc(doc(db, 'cases', body.caseId, 'members', user.id)),
+          getDocs(query(collection(db, 'cases', body.caseId, 'members'), limit(20))).catch(() => null),
+          getDocs(
+            query(collection(db, 'cases', body.caseId, 'messages'), orderBy('createdAtMs', 'desc'), limit(12)),
+          ),
+          fbUser ? fbUser.getIdToken() : Promise.resolve(''),
         ]);
       } catch (error) {
         handleFirestoreError(error, OperationType.GET, `cases/${body.caseId}`);
@@ -1422,22 +1555,21 @@ export function createFirebaseClient() {
       if (!caseSnap.exists() || !memberSnap.exists()) {
         return { data: null, error: buildFunctionError('Prípad nie je dostupný.', 404) };
       }
+      if (!idToken) {
+        return { data: null, error: buildFunctionError('Prihláste sa do chatu.', 401) };
+      }
 
       const baseCaseRecord = mapCaseDoc(caseSnap.data());
-      let joinedNames = [];
-      try {
-        const membersSnap = await getDocs(query(collection(db, 'cases', body.caseId, 'members'), limit(20)));
-        joinedNames = [
-          ...new Set(
-            membersSnap.docs
-              .map((d) => String(d.data()?.participantName || '').trim())
-              .filter(Boolean),
-          ),
-        ];
-      } catch {
-        // Fallback cleanly to current sender name if member listing fails.
-      }
-      const fallbackName = memberSnap.data()?.participantName;
+      const joinedNames = membersSnap
+        ? [
+            ...new Set(
+              membersSnap.docs
+                .map((d) => getMemberAlias(body.caseId, d.id) || String(d.data()?.participantName || '').trim())
+                .filter(Boolean),
+            ),
+          ]
+        : [];
+      const fallbackName = getMemberAlias(body.caseId, user.id) || memberSnap.data()?.participantName;
       const caseRecord = {
         ...baseCaseRecord,
         participants: joinedNames.length ? joinedNames : fallbackName ? [fallbackName] : [],
@@ -1468,21 +1600,9 @@ export function createFirebaseClient() {
         lastCoachAt = now;
       }
 
-      let msgSnaps;
-      try {
-        msgSnaps = await getDocs(
-          query(collection(db, 'cases', body.caseId, 'messages'), orderBy('createdAtMs', 'desc'), limit(40)),
-        );
-      } catch (error) {
-        handleFirestoreError(error, OperationType.LIST, `cases/${body.caseId}/messages`);
-      }
-      const caseMessages = msgSnaps.docs.map((d) => mapMessageDoc(d.data())).reverse();
-
-      const fbUser = auth.currentUser;
-      const idToken = fbUser ? await fbUser.getIdToken() : '';
-      if (!idToken) {
-        return { data: null, error: buildFunctionError('Prihláste sa do chatu.', 401) };
-      }
+      const caseMessages = await Promise.all(
+        msgSnaps.docs.map((d) => decryptMappedMessage(mapMessageDoc(d.data()))).reverse(),
+      );
 
       let result;
       let fsmPhase;
@@ -1620,9 +1740,9 @@ export function createFirebaseClient() {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
-        'X-Client-Version': CLIENT_CONTRACT_VERSION,
       },
       body: JSON.stringify({
+        clientVersion: CLIENT_CONTRACT_VERSION,
         caseId: String(caseId || ''),
         messageId: String(messageId || ''),
         reason: String(reason || 'other'),
@@ -1650,9 +1770,9 @@ export function createFirebaseClient() {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
-        'X-Client-Version': CLIENT_CONTRACT_VERSION,
       },
       body: JSON.stringify({
+        clientVersion: CLIENT_CONTRACT_VERSION,
         audioDataUrl: String(audioDataUrl || ''),
         title: String(title || '').slice(0, 120),
       }),
@@ -1664,5 +1784,92 @@ export function createFirebaseClient() {
     return payload;
   }
 
-  return { auth: clientAuth, rpc, from, channel, removeChannel, functions, reportAiMessage, voiceToCalmText };
+  async function authedJsonFetch(path, options = {}) {
+    await requireVerifiedUser();
+    const fbUser = auth.currentUser;
+    const idToken = fbUser ? await fbUser.getIdToken() : '';
+    if (!idToken) {
+      throw new Error('Najprv sa prihláste cez Google účet.');
+    }
+    const apiBase = (import.meta.env?.VITE_MEDIATOR_API_URL || '').replace(/\/+$/, '');
+    const endpoint = `${apiBase}${path}`;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutMs = options.timeoutMs || 15_000;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const response = await fetch(endpoint, {
+        method: options.method || 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        ...(options.body ? { body: JSON.stringify({ clientVersion: CLIENT_CONTRACT_VERSION, ...options.body }) } : {}),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) {
+        const err = new Error(payload?.error || `Serverová požiadavka zlyhala (${response.status}).`);
+        err.status = response.status;
+        throw err;
+      }
+      return payload;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function requestInviteToken({ caseId, caseCode, title = '' }) {
+    return authedJsonFetch('/api/invites/token', {
+      timeoutMs: 2800,
+      body: { caseId, caseCode, title },
+    });
+  }
+
+  async function claimInviteToken({ token, displayName = '' }) {
+    const payload = await authedJsonFetch('/api/invites/claim', {
+      timeoutMs: 12_000,
+      body: { token, displayName },
+    });
+    if (payload?.caseId && payload?.displayName && payload.displayName !== payload.slotName && auth.currentUser?.uid) {
+      saveMemberAlias(payload.caseId, auth.currentUser.uid, payload.displayName);
+    }
+    return payload;
+  }
+
+  async function applyCaseTtl({ caseId, caseCode = '', days = 14 }) {
+    return authedJsonFetch(`/api/cases/${encodeURIComponent(caseId)}/ttl`, {
+      timeoutMs: 8_000,
+      body: { caseCode, days },
+    });
+  }
+
+  async function getBlindSyncState({ caseId }) {
+    return authedJsonFetch(`/api/blind-sync/${encodeURIComponent(caseId)}`, {
+      method: 'GET',
+      timeoutMs: 8_000,
+    });
+  }
+
+  async function submitBlindSync({ caseId, topic, senderName, text }) {
+    return authedJsonFetch('/api/blind-sync/submit', {
+      timeoutMs: 25_000,
+      body: { caseId, topic, senderName, text },
+    });
+  }
+
+  return {
+    auth: clientAuth,
+    rpc,
+    from,
+    channel,
+    removeChannel,
+    functions,
+    reportAiMessage,
+    voiceToCalmText,
+    requestInviteToken,
+    claimInviteToken,
+    applyCaseTtl,
+    getBlindSyncState,
+    submitBlindSync,
+  };
 }

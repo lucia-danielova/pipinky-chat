@@ -549,6 +549,9 @@ export function createLocalSupabaseClient() {
         const code = typeof params.p_case_code === 'string' ? params.p_case_code.trim().toUpperCase() : '';
         const password = typeof params.p_password === 'string' ? params.p_password : '';
         const participantName = params.p_participant_name ?? null;
+        const customDisplayName =
+          typeof params.p_display_name === 'string' ? params.p_display_name.trim().slice(0, 60) : '';
+        const memberDisplayName = customDisplayName || participantName;
         const participantPin = typeof params.p_participant_pin === 'string' ? params.p_participant_pin : '';
         const pwBytes = new TextEncoder().encode(password).length;
         const caseRecord = db.conflict_cases.find((c) => c.case_code === code);
@@ -597,19 +600,25 @@ export function createLocalSupabaseClient() {
 
         db.case_members = db.case_members.filter(
           (m) =>
-            !(m.case_id === caseRecord.id && m.user_id === user.id && m.participant_name !== participantName) &&
-            !(m.case_id === caseRecord.id && m.participant_name === participantName),
+            !(m.case_id === caseRecord.id && m.user_id === user.id && m.participant_name !== memberDisplayName) &&
+            !(m.case_id === caseRecord.id && m.participant_name === memberDisplayName),
         );
+        if (customDisplayName && customDisplayName !== participantName) {
+          const slotIdx = caseRecord.participants.indexOf(participantName);
+          if (slotIdx !== -1 && !caseRecord.participants.includes(customDisplayName)) {
+            caseRecord.participants[slotIdx] = customDisplayName;
+          }
+        }
         const nowIso = new Date().toISOString();
         db.case_members.push({
           case_id: caseRecord.id,
           user_id: user.id,
-          participant_name: participantName,
+          participant_name: memberDisplayName,
           joined_at: nowIso,
         });
         caseRecord.last_activity_at = nowIso;
         saveDb(db);
-        return { data: baseResult, error: null };
+        return { data: { ...baseResult, display_name: memberDisplayName }, error: null };
       }
 
       if (name === 'propose_agreement') {
@@ -863,7 +872,16 @@ export function createLocalSupabaseClient() {
           }
 
           const validatedStructured = payload.structured_data
-            ? sanitizeVoiceStructuredData(payload.structured_data) ||
+            ? (payload.structured_data?.kind === 'blind_entry'
+                ? {
+                    kind: 'blind_entry',
+                    roundId: String(payload.structured_data.roundId || '').slice(0, 64),
+                    topic: String(payload.structured_data.topic || '').slice(0, 120),
+                    senderName: String(payload.structured_data.senderName || '').slice(0, 60),
+                    uid: String(payload.structured_data.uid || '').slice(0, 128),
+                  }
+                : null) ||
+              sanitizeVoiceStructuredData(payload.structured_data) ||
               sanitizeAttachmentStructuredData(payload.structured_data) ||
               sanitizeReactionStructuredData(payload.structured_data)
             : null;
@@ -871,12 +889,14 @@ export function createLocalSupabaseClient() {
             return { data: null, error: buildError('Príloha je príliš veľká alebo má nepodporovaný formát.') };
           }
 
+          const customSenderName =
+            typeof payload.sender_name === 'string' ? payload.sender_name.trim().slice(0, 60) : '';
           const nowIso = new Date(now).toISOString();
           const messageRow = {
             id: db.nextMessageId++,
             case_id: payload.case_id,
             sender_id: user.id,
-            sender_name: member.participant_name,
+            sender_name: customSenderName || member.participant_name,
             message: text,
             is_mediator: false,
             message_type: 'chat',
@@ -1131,5 +1151,33 @@ export function createLocalSupabaseClient() {
     },
   };
 
-  return { auth, rpc, from, channel, removeChannel, functions };
+  return {
+    auth,
+    rpc,
+    from,
+    channel,
+    removeChannel,
+    functions,
+    async requestInviteToken() {
+      const err = new Error('Lokálny režim používa klasický odkaz.');
+      err.status = 404;
+      throw err;
+    },
+    async claimInviteToken() {
+      throw new Error('Jednorazové tokeny nie sú dostupné v lokálnom režime.');
+    },
+    async applyCaseTtl({ days = 14 } = {}) {
+      return { ok: true, persisted: false, days };
+    },
+    async getBlindSyncState() {
+      const err = new Error('Lokálny režim');
+      err.status = 404;
+      throw err;
+    },
+    async submitBlindSync() {
+      const err = new Error('Lokálny režim');
+      err.status = 404;
+      throw err;
+    },
+  };
 }

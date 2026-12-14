@@ -43,8 +43,15 @@ export function buildInviteUrl(origin, pathname, code, password, meta = {}) {
   const basePath = `${origin || ''}${pathname || '/'}`;
   const params = new URLSearchParams();
   params.set('invite', normalizedCode);
-  if (password) {
+  const token = typeof meta?.token === 'string' ? meta.token.trim() : '';
+  if (token) {
+    params.set('tkn', token);
+  } else if (password) {
     params.set('p', String(password));
+  }
+  const e2eeKey = typeof meta?.e2eeKey === 'string' ? meta.e2eeKey.trim() : '';
+  if (e2eeKey) {
+    params.set('k', e2eeKey);
   }
   const title = typeof meta?.title === 'string' ? meta.title.trim().slice(0, 80) : '';
   if (title) {
@@ -67,9 +74,13 @@ export function parseInviteFromLocation(locationLike) {
       if (CASE_CODE_EXACT.test(code)) {
         const title = (hashParams.get('t') || '').trim().slice(0, 80);
         const inviter = (hashParams.get('from') || '').trim().slice(0, 40);
+        const token = (hashParams.get('tkn') || '').trim();
+        const e2eeKey = (hashParams.get('k') || '').trim();
         return {
           code,
           password: hashParams.get('p') || '',
+          ...(token ? { token } : {}),
+          ...(e2eeKey ? { e2eeKey } : {}),
           ...(title ? { title } : {}),
           ...(inviter ? { inviter } : {}),
           source: 'hash',
@@ -106,6 +117,8 @@ export function parseInviteInput(raw) {
       return {
         code: parsedFromHash.code,
         password: parsedFromHash.password,
+        ...(parsedFromHash.token ? { token: parsedFromHash.token } : {}),
+        ...(parsedFromHash.e2eeKey ? { e2eeKey: parsedFromHash.e2eeKey } : {}),
       };
     }
   }

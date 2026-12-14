@@ -4,6 +4,7 @@ import {
   QUICK_REACTIONS,
   SCENARIO_TEMPLATES,
   analyzeMessageTone,
+  buildReplyQuotePrefix,
   buildWarmInviteMessage,
   clearLocalDraft,
   computeBridgeProgress,
@@ -11,16 +12,22 @@ import {
   detectActivePause,
   detectClientCrisisSignal,
   detectGottmanHorsemen,
+  formatCharCounter,
   formatPauseAnnouncement,
   formatPauseMinutesSk,
+  formatPhaseDividerLabel,
+  formatRoomCodeInput,
   formatUnreadPillLabel,
   getPhaseMicrocopy,
   loadLocalDraft,
   parseReactionMessage,
+  parseReplyQuote,
   sanitizeReactionStructuredData,
   saveLocalDraft,
   shouldApplySlowDownFriction,
+  shouldCollapseLongMessage,
 } from '../src/conflict-tools.js';
+import { wrapCanvasLines } from '../src/agreement-card-png.js';
 
 test('SCENARIO_TEMPLATES and QUICK_REACTIONS expose expected defaults', () => {
   assert.equal(SCENARIO_TEMPLATES.length, 5);
@@ -206,4 +213,29 @@ test('getPhaseMicrocopy and formatUnreadPillLabel return accurate Slovak microco
   assert.equal(formatUnreadPillLabel(1), '↓ 1 nová správa');
   assert.equal(formatUnreadPillLabel(3), '↓ 3 nové správy');
   assert.equal(formatUnreadPillLabel(6), '↓ 6 nových správ');
+});
+
+test('Phase 4+5 helpers handle quotes, counters, codes, dividers and PNG wrapping', () => {
+  assert.equal(formatCharCounter(1599), null);
+  assert.deepEqual(formatCharCounter(1780), { text: '1 780 / 2 000', level: 'warn' });
+  assert.deepEqual(formatCharCounter(1920), { text: '1 920 / 2 000', level: 'danger' });
+
+  assert.equal(shouldCollapseLongMessage('Krátka správa'), false);
+  assert.equal(shouldCollapseLongMessage('1\n2\n3\n4\n5\n6\n7\n8'), true);
+
+  assert.equal(formatRoomCodeInput('med12ab34'), 'MED-12AB34');
+  assert.equal(formatRoomCodeInput('  ab12cd  '), 'MED-AB12CD');
+
+  const prefix = buildReplyQuotePrefix('Lucia', 'Potrebujem pokoj na rozhovor.');
+  const combined = `${prefix}Rozumiem, poďme si sadnúť v pokoji.`;
+  const parsed = parseReplyQuote(combined);
+  assert.equal(parsed.senderName, 'Lucia');
+  assert.equal(parsed.snippet, 'Potrebujem pokoj na rozhovor.');
+  assert.equal(parsed.body, 'Rozumiem, poďme si sadnúť v pokoji.');
+
+  assert.equal(formatPhaseDividerLabel('needs'), 'Fáza 2 · Pomenovanie potrieb');
+
+  const wrapped = wrapCanvasLines('Dohodli sme sa na pravidelnom striedaní starostlivosti každý druhý víkend.', 28);
+  assert.ok(wrapped.length >= 2);
+  assert.ok(wrapped.every((line) => line.length <= 28));
 });

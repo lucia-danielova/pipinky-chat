@@ -1,18 +1,98 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /case_invites/{caseCode}
+    // Document ID: MED-[A-F0-9]{6} (10 chars)
+    // Fields:
+    //   - caseId: string (required, immutable, 1..64 chars, valid ID)
+    //   - caseCode: string (required, immutable, matches document ID)
+    //   - title: string (required, immutable, 2..100 chars)
+    //   - passwordHash: string (required, immutable, 10..200 chars)
+    //   - participants: list<string> (required, immutable, 2..8 items, each 1..60 chars)
+    //   - occupiedNames: list<string> (required, 0..8 items, each 1..60 chars)
+    //   - protectedNames: list<string> (required, 0..8 items, each 1..60 chars)
+    //   - pinHashes: map (required, max 8 entries)
+    //   - creatorUid: string (required, immutable, 1..128 chars)
+    //   - createdAt: timestamp (required, immutable, == request.time on create)
+    //   - updatedAt: timestamp (required, == request.time)
+    //   - expiresAt: timestamp (optional, TTL timestamp)
+    //
+    // Collection: /cases/{caseId}
+    // Document ID: [a-zA-Z0-9_-]{1,64}
+    // Fields:
+    //   - id: string (required, immutable, matches document ID)
+    //   - caseCode: string (required, immutable, MED-[A-F0-9]{6})
+    //   - title: string (required, immutable, 2..100 chars)
+    //   - joinKey: string (required, immutable, 64-char lowercase hex)
+    //   - participants: list<string> (required, immutable, 2..8 items, each 1..60 chars)
+    //   - phase: string (required, enum: intake|exploration|needs|compromise|resolved)
+    //   - paceStatus: string (required, enum: calm|active|slow_down)
+    //   - temperatureScore: number (required, 0..100)
+    //   - caseMemory: map (required, keys: facts, needs, open_questions)
+    //   - lastMediatorAt: number (required, >= 0)
+    //   - creatorUid: string (required, immutable, 1..128 chars)
+    //   - createdAt: timestamp (required, immutable, == request.time on create)
+    //   - updatedAt: timestamp (required, == request.time)
+    //   - expiresAt: timestamp (optional, TTL timestamp)
+    //
+    // Subcollection: /cases/{caseId}/members/{memberUid}
+    // Document ID: Firebase Auth UID (== request.auth.uid for create/update)
+    // Fields:
+    //   - uid: string (required, immutable, == memberUid == request.auth.uid)
+    //   - caseId: string (required, immutable, == parent caseId)
+    //   - participantName: string (required, 1..60 chars, custom display name allowed)
+    //   - joinProof: string (required, immutable, 64-char hex == case.joinKey on create)
+    //   - online: bool (required)
+    //   - joinedAt: timestamp (required, immutable, == request.time on create)
+    //   - updatedAt: timestamp (required, == request.time)
+    //   - slotName: string (optional, 1..60 chars)
+    //   - expiresAt: timestamp (optional, TTL timestamp)
+    //
+    // Subcollection: /cases/{caseId}/messages/{messageId}
+    // Document ID: [a-zA-Z0-9_-]{1,64}
+    // Fields:
+    //   - id, caseId, authorUid, senderId, senderName, message, isMediator,
+    //     messageType, agreementId, structuredData, createdAtMs, createdAt (required)
+    //   - expiresAt: timestamp (optional, TTL timestamp)
+    //
+    // Subcollection: /cases/{caseId}/agreements/{agreementId}
+    // Document ID: [a-zA-Z0-9_-]{1,64}
+    // Fields:
+    //   - id, caseId, authorUid, proposalText, acceptedBy, status,
+    //     createdAt, updatedAt (required)
+    //   - expiresAt: timestamp (optional, TTL timestamp)
+    //
+    // Server-Only / Admin-SDK Collections (Client Read & Write Denied):
+    //   - /case_invite_tokens/{tokenHash}
+    //   - /ai_reports/{reportId}
+    //   - /cases/{caseId}/push_tokens/{uid}
+    //   - /cases/{caseId}/blind_rounds/{roundId}
+    //   - /cases/{caseId}/blind_rounds/{roundId}/entries/{uid}
+    //
+    // ===============================================================
+
     // Global Safety Net: default deny everything
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Reusable hardened primitives
+    // ===============================================================
+    // Reusable Hardened Primitives
+    // ===============================================================
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isVerifiedUser() {
       return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -27,6 +107,18 @@ service cloud.firestore {
       return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
     }
 
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalBoundedString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidBoundedString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -39,11 +131,19 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/cases/$(caseId)/members/$(request.auth.uid));
     }
 
+    // Validates bounded string lists (maxLen <= 8) with element-level type and length checks.
     function isValidStringList(listVal, minLen, maxLen) {
       return listVal is list
         && listVal.size() >= minLen
         && listVal.size() <= maxLen
-        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 60));
+        && (listVal.size() <= 0 || isValidBoundedString(listVal[0], 1, 60))
+        && (listVal.size() <= 1 || isValidBoundedString(listVal[1], 1, 60))
+        && (listVal.size() <= 2 || isValidBoundedString(listVal[2], 1, 60))
+        && (listVal.size() <= 3 || isValidBoundedString(listVal[3], 1, 60))
+        && (listVal.size() <= 4 || isValidBoundedString(listVal[4], 1, 60))
+        && (listVal.size() <= 5 || isValidBoundedString(listVal[5], 1, 60))
+        && (listVal.size() <= 6 || isValidBoundedString(listVal[6], 1, 60))
+        && (listVal.size() <= 7 || isValidBoundedString(listVal[7], 1, 60));
     }
 
     function isValidMemory(mem) {
@@ -51,13 +151,15 @@ service cloud.firestore {
         && mem.keys().hasAll(['facts', 'needs', 'open_questions'])
         && mem.keys().hasOnly(['facts', 'needs', 'open_questions'])
         && mem.facts is list && mem.facts.size() <= 20
-        && (mem.facts.size() == 0 || (mem.facts[0] is string && mem.facts[0].size() >= 1 && mem.facts[0].size() <= 500))
+        && (mem.facts.size() == 0 || isValidBoundedString(mem.facts[0], 1, 500))
         && mem.needs is map && mem.needs.size() <= 16
         && mem.open_questions is list && mem.open_questions.size() <= 20
-        && (mem.open_questions.size() == 0 || (mem.open_questions[0] is string && mem.open_questions[0].size() >= 1 && mem.open_questions[0].size() <= 500));
+        && (mem.open_questions.size() == 0 || isValidBoundedString(mem.open_questions[0], 1, 500));
     }
 
-    // Validation Blueprints
+    // ===============================================================
+    // Validation Blueprints (Domain Validators)
+    // ===============================================================
     function isValidCaseInvite(data, caseCode) {
       return data.keys().hasAll([
           'caseId', 'caseCode', 'title', 'passwordHash', 'participants',
@@ -65,19 +167,20 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'caseId', 'caseCode', 'title', 'passwordHash', 'participants',
-          'occupiedNames', 'protectedNames', 'pinHashes', 'creatorUid', 'createdAt', 'updatedAt'
+          'occupiedNames', 'protectedNames', 'pinHashes', 'creatorUid', 'createdAt', 'updatedAt', 'expiresAt'
         ])
         && isValidId(data.caseId) && data.caseId.size() <= 64
         && isValidCaseCode(data.caseCode) && data.caseCode == caseCode
-        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
-        && data.passwordHash is string && data.passwordHash.size() >= 10 && data.passwordHash.size() <= 200
+        && isValidBoundedString(data.title, 2, 100)
+        && isValidBoundedString(data.passwordHash, 10, 200)
         && isValidStringList(data.participants, 2, 8)
         && isValidStringList(data.occupiedNames, 0, 8)
         && isValidStringList(data.protectedNames, 0, 8)
         && data.pinHashes is map && data.pinHashes.size() <= 8
-        && data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128
+        && isValidBoundedString(data.creatorUid, 1, 128)
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && isValidOptionalTimestamp(data, 'expiresAt');
     }
 
     function isValidCase(data, caseId) {
@@ -89,11 +192,11 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'caseCode', 'title', 'joinKey', 'participants', 'phase',
           'paceStatus', 'temperatureScore', 'caseMemory', 'lastMediatorAt',
-          'creatorUid', 'createdAt', 'updatedAt'
+          'creatorUid', 'createdAt', 'updatedAt', 'expiresAt'
         ])
         && isValidId(data.id) && data.id == caseId && data.id.size() <= 64
         && isValidCaseCode(data.caseCode)
-        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && isValidBoundedString(data.title, 2, 100)
         && isValidHex64(data.joinKey)
         && isValidStringList(data.participants, 2, 8)
         && data.phase is string && data.phase in ['intake', 'exploration', 'needs', 'compromise', 'resolved']
@@ -102,21 +205,26 @@ service cloud.firestore {
         && data.temperatureScore >= 0 && data.temperatureScore <= 100
         && isValidMemory(data.caseMemory)
         && (data.lastMediatorAt is int || data.lastMediatorAt is float) && data.lastMediatorAt >= 0
-        && data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128
+        && isValidBoundedString(data.creatorUid, 1, 128)
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && isValidOptionalTimestamp(data, 'expiresAt');
     }
 
     function isValidCaseMember(data, caseId, memberUid) {
       return data.keys().hasAll(['uid', 'caseId', 'participantName', 'joinProof', 'online', 'joinedAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'caseId', 'participantName', 'joinProof', 'online', 'joinedAt', 'updatedAt'])
-        && isValidId(data.uid) && data.uid == memberUid && data.uid == request.auth.uid
+        && data.keys().hasOnly([
+          'uid', 'caseId', 'participantName', 'joinProof', 'online', 'joinedAt', 'updatedAt', 'slotName', 'expiresAt'
+        ])
+        && isValidId(data.uid) && data.uid == memberUid && isOwner(memberUid)
         && isValidId(data.caseId) && data.caseId == caseId && data.caseId.size() <= 64
-        && data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 60
+        && isValidBoundedString(data.participantName, 1, 60)
+        && isValidOptionalBoundedString(data, 'slotName', 1, 60)
         && isValidHex64(data.joinProof)
         && data.online is bool
         && data.joinedAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && isValidOptionalTimestamp(data, 'expiresAt');
     }
 
     function isValidChatMessage(data, caseId, messageId) {
@@ -126,36 +234,53 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'caseId', 'authorUid', 'senderId', 'senderName', 'message',
-          'isMediator', 'messageType', 'agreementId', 'structuredData', 'createdAtMs', 'createdAt'
+          'isMediator', 'messageType', 'agreementId', 'structuredData', 'createdAtMs', 'createdAt', 'expiresAt'
         ])
         && isValidId(data.id) && data.id == messageId && data.id.size() <= 64
         && isValidId(data.caseId) && data.caseId == caseId && data.caseId.size() <= 64
         && data.authorUid is string && data.authorUid == request.auth.uid && data.authorUid.size() <= 128
         && (data.senderId == null || (data.senderId is string && data.senderId == request.auth.uid && data.senderId.size() <= 128))
-        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
-        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && isValidBoundedString(data.senderName, 1, 60)
+        && isValidBoundedString(data.message, 1, 2000)
         && data.isMediator is bool
         && data.messageType is string && data.messageType in ['chat', 'mediator', 'system', 'agreement']
         && (data.agreementId == null || (isValidId(data.agreementId) && data.agreementId.size() <= 64))
         && (data.structuredData == null || (data.structuredData is map && data.structuredData.size() <= 12))
         && (data.createdAtMs is int || data.createdAtMs is float) && data.createdAtMs >= 0
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && isValidOptionalTimestamp(data, 'expiresAt');
     }
 
     function isValidAgreement(data, caseId, agreementId) {
       return data.keys().hasAll(['id', 'caseId', 'authorUid', 'proposalText', 'acceptedBy', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'caseId', 'authorUid', 'proposalText', 'acceptedBy', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'caseId', 'authorUid', 'proposalText', 'acceptedBy', 'status', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
         && isValidId(data.id) && data.id == agreementId && data.id.size() <= 64
         && isValidId(data.caseId) && data.caseId == caseId && data.caseId.size() <= 64
-        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
-        && data.proposalText is string && data.proposalText.size() >= 5 && data.proposalText.size() <= 4000
+        && isValidBoundedString(data.authorUid, 1, 128)
+        && isValidBoundedString(data.proposalText, 5, 4000)
         && isValidStringList(data.acceptedBy, 0, 8)
         && data.status is string && data.status in ['pending', 'accepted', 'rejected']
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && isValidOptionalTimestamp(data, 'expiresAt');
     }
 
+    // ===============================================================
+    // Server-Only / Admin-SDK Collections (Client Access Denied)
+    // ===============================================================
+    match /case_invite_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    match /ai_reports/{reportId} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
     // Collection 1: /case_invites/{caseCode}
+    // ===============================================================
     match /case_invites/{caseCode} {
       allow get: if isVerifiedUser() && isValidCaseCode(caseCode);
       allow list: if false;
@@ -177,7 +302,9 @@ service cloud.firestore {
         && incoming().creatorUid == existing().creatorUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['occupiedNames', 'protectedNames', 'pinHashes', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'occupiedNames', 'protectedNames', 'pinHashes', 'expiresAt', 'updatedAt'
+        ])
         && (
           isCaseMember(existing().caseId)
           || existsAfter(/databases/$(database)/documents/cases/$(existing().caseId)/members/$(request.auth.uid))
@@ -187,7 +314,9 @@ service cloud.firestore {
         && isCaseMember(existing().caseId);
     }
 
+    // ===============================================================
     // Collection 2: /cases/{caseId}
+    // ===============================================================
     match /cases/{caseId} {
       allow get: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
       allow list: if false;
@@ -213,12 +342,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action: Activity or phase transition
-          incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'updatedAt'])
-          // Action: Touch activity timestamp only
-          || incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'expiresAt', 'updatedAt'])
+          // Action: Touch activity timestamp / TTL only
+          || incoming().diff(existing()).affectedKeys().hasOnly(['expiresAt', 'updatedAt'])
           // Action: Mediator analysis & memory update
           || incoming().diff(existing()).affectedKeys().hasOnly([
-            'phase', 'paceStatus', 'temperatureScore', 'caseMemory', 'lastMediatorAt', 'updatedAt'
+            'phase', 'paceStatus', 'temperatureScore', 'caseMemory', 'lastMediatorAt', 'expiresAt', 'updatedAt'
           ])
         );
       allow delete: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
@@ -230,17 +359,16 @@ service cloud.firestore {
         allow create: if isVerifiedUser()
           && isValidId(caseId)
           && isValidId(memberUid)
-          && memberUid == request.auth.uid
+          && isOwner(memberUid)
           && isValidCaseMember(incoming(), caseId, memberUid)
           && incoming().joinedAt == request.time
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/cases/$(caseId))
-          && getAfter(/databases/$(database)/documents/cases/$(caseId)).data.joinKey == incoming().joinProof
-          && incoming().participantName in getAfter(/databases/$(database)/documents/cases/$(caseId)).data.participants;
+          && getAfter(/databases/$(database)/documents/cases/$(caseId)).data.joinKey == incoming().joinProof;
         allow update: if isVerifiedUser()
           && isValidId(caseId)
           && isValidId(memberUid)
-          && memberUid == request.auth.uid
+          && isOwner(memberUid)
           && isValidCaseMember(incoming(), caseId, memberUid)
           && isCaseMember(caseId)
           && incoming().uid == existing().uid
@@ -248,15 +376,9 @@ service cloud.firestore {
           && incoming().joinProof == existing().joinProof
           && incoming().joinedAt == existing().joinedAt
           && incoming().updatedAt == request.time
-          && (
-            // Action: Presence heartbeat
-            incoming().diff(existing()).affectedKeys().hasOnly(['online', 'updatedAt'])
-            // Action: Switch participant name inside the same room
-            || (
-              incoming().diff(existing()).affectedKeys().hasOnly(['participantName', 'online', 'updatedAt'])
-              && incoming().participantName in get(/databases/$(database)/documents/cases/$(caseId)).data.participants
-            )
-          );
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'participantName', 'slotName', 'online', 'expiresAt', 'updatedAt'
+          ]);
         allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(memberUid) && isCaseMember(caseId);
       }
 
@@ -300,8 +422,22 @@ service cloud.firestore {
           && incoming().proposalText == existing().proposalText
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['acceptedBy', 'status', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['acceptedBy', 'status', 'expiresAt', 'updatedAt']);
         allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(agreementId) && isCaseMember(caseId);
+      }
+
+      // Subcollection 2d: /cases/{caseId}/push_tokens/{uid} (Server-only / Admin-SDK)
+      match /push_tokens/{uid} {
+        allow read, write: if false;
+      }
+
+      // Subcollection 2e: /cases/{caseId}/blind_rounds/{roundId} (+ entries) (Server-only / Admin-SDK)
+      match /blind_rounds/{roundId} {
+        allow read, write: if false;
+
+        match /entries/{uid} {
+          allow read, write: if false;
+        }
       }
     }
   }

@@ -360,3 +360,75 @@ export function formatUnreadPillLabel(count) {
   if (n <= 4) return `↓ ${n} nové správy`;
   return `↓ ${n} nových správ`;
 }
+
+export const MAX_MESSAGE_CHARS = 2000;
+export const CHAR_COUNTER_THRESHOLD = 1600;
+
+export function formatCharCounter(length) {
+  const n = Math.max(0, Math.floor(Number(length) || 0));
+  if (n < CHAR_COUNTER_THRESHOLD) return null;
+  const formatted = n >= 1000 ? `${Math.floor(n / 1000)} ${String(n % 1000).padStart(3, '0')}` : String(n);
+  return {
+    text: `${formatted} / 2 000`,
+    level: n >= 1900 ? 'danger' : 'warn',
+  };
+}
+
+export function shouldCollapseLongMessage(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.length > 420) return true;
+  const lines = trimmed.split(/\r?\n/);
+  return lines.length > 7;
+}
+
+export function formatRoomCodeInput(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  if (/^https?:\/\//i.test(value) || value.includes('#invite=') || /Heslo:/i.test(value)) {
+    return value;
+  }
+  const compact = value.replace(/\s+/g, '').toUpperCase();
+  if (/^MED[A-F0-9]{1,6}$/.test(compact)) {
+    return `MED-${compact.slice(3)}`;
+  }
+  if (/^[A-F0-9]{6}$/.test(compact)) {
+    return `MED-${compact}`;
+  }
+  return compact;
+}
+
+export function buildReplyQuotePrefix(senderName, snippet) {
+  const cleanName = String(senderName || 'Účastník').trim().slice(0, 40) || 'Účastník';
+  const flatSnippet = String(snippet || '')
+    .replace(/^>\s*@[^:]+:\s*[^\r\n]+\r?\n*/u, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 90);
+  if (!flatSnippet) return '';
+  return `> @${cleanName}: ${flatSnippet}\n\n`;
+}
+
+export function parseReplyQuote(messageText) {
+  const text = String(messageText || '');
+  const match = text.match(/^>\s*@([^:\r\n]{1,45}):\s*([^\r\n]{1,120})\r?\n+(.*)$/s);
+  if (!match) return null;
+  return {
+    senderName: match[1].trim(),
+    snippet: match[2].trim(),
+    body: match[3].trim(),
+  };
+}
+
+export function formatPhaseDividerLabel(phase) {
+  if (phase === 'needs') return 'Fáza 2 · Pomenovanie potrieb';
+  if (phase === 'compromise') return 'Fáza 3 · Hľadanie kompromisu';
+  if (phase === 'resolved') return 'Fáza 4 · Zapečatená dohoda';
+  return '';
+}
+
+export const EMPTY_COMPOSER_STARTERS = Object.freeze([
+  'Cítim sa teraz ',
+  'Potreboval/a by som ',
+  'Chápem, že pre teba je dôležité ',
+]);

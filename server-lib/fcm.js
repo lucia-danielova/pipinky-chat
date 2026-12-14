@@ -102,7 +102,7 @@ function base64Url(input) {
     .replace(/=+$/g, '');
 }
 
-async function getGoogleAccessToken(sa) {
+export async function getGoogleAccessToken(sa) {
   const cacheKey = `${sa.projectId}:${sa.clientEmail}`;
   const nowSec = Math.floor(Date.now() / 1000);
   const cached = tokenCache.get(cacheKey);
@@ -150,7 +150,7 @@ async function getGoogleAccessToken(sa) {
   return data.access_token;
 }
 
-function firestoreDocBase(projectId, databaseId) {
+export function firestoreDocBase(projectId, databaseId) {
   const dbId = databaseId || '(default)';
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents`;
 }

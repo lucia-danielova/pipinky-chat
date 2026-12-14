@@ -17,6 +17,16 @@ import {
   sendFcmNotification,
 } from './server-lib/fcm.js';
 import {
+  applyCaseTtl,
+  buildBlindSyncPrompt,
+  claimOneTimeInviteToken,
+  closeBlindRound,
+  getBlindRoundState,
+  parseBlindSynthesis,
+  storeOneTimeInviteToken,
+  submitBlindEntry,
+} from './server-lib/case-security.js';
+import {
   buildHardenedSystemInstruction,
   buildMediatorPrompt,
   buildStopMediationOutput,
@@ -340,6 +350,13 @@ function classifyGeminiError(error: unknown): { status: number; message: string 
   };
 }
 
+function buildFastThinkingConfig(model: string) {
+  if (/gemini-2\.5-flash/i.test(model)) {
+    return { thinkingBudget: 0 };
+  }
+  return { thinkingLevel: ThinkingLevel.MINIMAL };
+}
+
 async function generateWithRetry(
   ai: GoogleGenAI,
   contents: string,
@@ -355,9 +372,8 @@ async function generateWithRetry(
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: mediatorResponseSchema,
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.LOW,
-          },
+          maxOutputTokens: 700,
+          thinkingConfig: buildFastThinkingConfig(MEDIATOR_MODEL),
         },
       });
       const text = response.text?.trim();
@@ -481,9 +497,8 @@ async function startServer() {
             },
             required: ['text'],
           },
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.LOW,
-          },
+          maxOutputTokens: 320,
+          thinkingConfig: buildFastThinkingConfig(MEDIATOR_MODEL),
         },
       });
       const parsed = JSON.parse((response.text || '{}').trim()) as { text?: unknown };
@@ -829,6 +844,224 @@ async function startServer() {
       rateLimiter.release(uid, 'report_ai');
       console.error('[report-ai] error:', error instanceof Error ? error.message : error);
       res.status(502).json({ ok: false, error: 'Uloženie nahlásenia zlyhalo.' });
+    }
+  });
+
+  app.post('/api/invites/token', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+    const body = (req.body || {}) as { caseId?: unknown; caseCode?: unknown; title?: unknown };
+    const caseId = typeof body.caseId === 'string' ? body.caseId.trim() : '';
+    const caseCode = typeof body.caseCode === 'string' ? body.caseCode.trim().toUpperCase() : '';
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : 'Súkromný rozhovor';
+
+    if (!CASE_ID_RE.test(caseId) || !/^MED-[A-F0-9]{6}$/.test(caseCode)) {
+      res.status(400).json({ ok: false, error: 'Neplatný identifikátor miestnosti.' });
+      return;
+    }
+
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.status(501).json({ ok: false, error: 'Serverové pozvánky nie sú nakonfigurované.' });
+      return;
+    }
+
+    try {
+      const member = await isCaseMemberServer(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      if (!member) {
+        res.status(403).json({ ok: false, error: 'Prístup zamietnutý.' });
+        return;
+      }
+      const created = await storeOneTimeInviteToken(sa, FIRESTORE_DATABASE_ID, {
+        caseId,
+        caseCode,
+        title,
+        creatorUid: uid,
+      });
+      res.json({ ok: true, token: created.token, expiresAt: created.expiresAt });
+    } catch (error) {
+      console.error('[invites/token] error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Nepodarilo sa vygenerovať jednorazový odkaz.' });
+    }
+  });
+
+  app.post('/api/invites/claim', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+    const body = (req.body || {}) as { token?: unknown; displayName?: unknown };
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const displayName = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 40) : '';
+    if (!token || token.length < 16 || token.length > 200) {
+      res.status(400).json({ ok: false, error: 'Neplatný pozývací token.' });
+      return;
+    }
+
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.status(501).json({ ok: false, error: 'Serverové pozvánky nie sú nakonfigurované.' });
+      return;
+    }
+
+    try {
+      const outcome = await claimOneTimeInviteToken(sa, FIRESTORE_DATABASE_ID, {
+        token,
+        uid,
+        displayName,
+      });
+      if (!outcome.ok) {
+        res.status(outcome.status || 400).json({ ok: false, error: outcome.error });
+        return;
+      }
+      res.json(outcome);
+    } catch (error) {
+      console.error('[invites/claim] error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Nepodarilo sa overiť pozývací odkaz.' });
+    }
+  });
+
+  app.post('/api/cases/:caseId/ttl', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+    const caseId = typeof req.params.caseId === 'string' ? req.params.caseId.trim() : '';
+    if (!CASE_ID_RE.test(caseId)) {
+      res.status(400).json({ ok: false, error: 'Neplatné ID miestnosti.' });
+      return;
+    }
+    const body = (req.body || {}) as { caseCode?: unknown; days?: unknown };
+    const caseCode = typeof body.caseCode === 'string' ? body.caseCode.trim().toUpperCase() : '';
+    const days = Number(body.days) === 7 ? 7 : 14;
+
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.json({ ok: true, persisted: false });
+      return;
+    }
+
+    try {
+      const member = await isCaseMemberServer(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      if (!member) {
+        res.status(403).json({ ok: false, error: 'Prístup zamietnutý.' });
+        return;
+      }
+      const result = await applyCaseTtl(sa, FIRESTORE_DATABASE_ID, { caseId, caseCode, days });
+      res.json({ ok: true, persisted: true, expiresAt: result.expiresAt, days });
+    } catch (error) {
+      console.error('[ttl] error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Nastavenie automatického vymazania zlyhalo.' });
+    }
+  });
+
+  app.get('/api/blind-sync/:caseId', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+    const caseId = typeof req.params.caseId === 'string' ? req.params.caseId.trim() : '';
+    if (!CASE_ID_RE.test(caseId)) {
+      res.status(400).json({ ok: false, error: 'Neplatné ID miestnosti.' });
+      return;
+    }
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.status(501).json({ ok: false, error: 'Serverový Blind Sync nie je dostupný.' });
+      return;
+    }
+    try {
+      const member = await isCaseMemberServer(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      if (!member) {
+        res.status(403).json({ ok: false, error: 'Prístup zamietnutý.' });
+        return;
+      }
+      const state = await getBlindRoundState(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      res.json({ ok: true, ...state });
+    } catch (error) {
+      console.error('[blind-sync/get] error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Načítanie stavu zlyhalo.' });
+    }
+  });
+
+  app.post('/api/blind-sync/submit', async (req: Request, res: Response) => {
+    const uid = await requireFirebaseUid(req, res);
+    if (!uid) return;
+    const body = (req.body || {}) as { caseId?: unknown; topic?: unknown; senderName?: unknown; text?: unknown };
+    const caseId = typeof body.caseId === 'string' ? body.caseId.trim() : '';
+    const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 120) : 'Spoločná téma';
+    const senderName = typeof body.senderName === 'string' ? body.senderName.trim().slice(0, 60) : 'Účastník';
+    const text = typeof body.text === 'string' ? body.text.trim().slice(0, 1800) : '';
+
+    if (!CASE_ID_RE.test(caseId) || text.length < 3) {
+      res.status(400).json({ ok: false, error: 'Napíšte aspoň krátky pohľad.' });
+      return;
+    }
+
+    const sa = parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa) {
+      res.status(501).json({ ok: false, error: 'Serverový Blind Sync nie je dostupný.' });
+      return;
+    }
+
+    try {
+      const member = await isCaseMemberServer(sa, FIRESTORE_DATABASE_ID, caseId, uid);
+      if (!member) {
+        res.status(403).json({ ok: false, error: 'Prístup zamietnutý.' });
+        return;
+      }
+      const state = await submitBlindEntry(sa, FIRESTORE_DATABASE_ID, {
+        caseId,
+        topic,
+        uid,
+        senderName,
+        text,
+      });
+
+      if (state.submittedCount < 2) {
+        res.json({
+          ok: true,
+          revealed: false,
+          submittedCount: state.submittedCount,
+          roundId: state.roundId,
+          topic: state.topic,
+        });
+        return;
+      }
+
+      const ai = createGeminiClient();
+      let synthesis = parseBlindSynthesis({});
+      if (ai) {
+        const prompt = buildBlindSyncPrompt(state.topic, state.entries);
+        const blindSchema = {
+          type: Type.OBJECT,
+          properties: {
+            shared_ground: { type: Type.STRING },
+            core_difference: { type: Type.STRING },
+            first_compromise: { type: Type.STRING },
+            summary: { type: Type.STRING },
+          },
+          required: ['shared_ground', 'core_difference', 'first_compromise', 'summary'],
+        };
+        const aiRes = await ai.models.generateContent({
+          model: MEDIATOR_MODEL,
+          contents: prompt,
+          config: {
+            systemInstruction:
+              'Si nestranný AI mediátor v režime kyvadlovej diplomacie (caucus). Píš láskavo, vecne a v slovenčine bez obviňovania.',
+            responseMimeType: 'application/json',
+            responseSchema: blindSchema,
+            maxOutputTokens: 520,
+            thinkingConfig: buildFastThinkingConfig(MEDIATOR_MODEL),
+          },
+        });
+        synthesis = parseBlindSynthesis(aiRes.text || '{}');
+      }
+      await closeBlindRound(sa, FIRESTORE_DATABASE_ID, caseId);
+      res.json({
+        ok: true,
+        revealed: true,
+        submittedCount: state.submittedCount,
+        topic: state.topic,
+        synthesis,
+      });
+    } catch (error) {
+      console.error('[blind-sync/submit] error:', error instanceof Error ? error.message : error);
+      res.status(502).json({ ok: false, error: 'Kyvadlová diplomacia momentálne zlyhala.' });
     }
   });
 

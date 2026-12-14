@@ -8,8 +8,14 @@
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="icon" type="image/png" href="./icons/icon-192.png" />
     <meta name="description" content="Bezpečný priestor pre vedený rozhovor a riešenie konfliktov." />
-    <meta property="og:title" content="Mediačný priestor" />
-    <meta property="og:description" content="Bezpečný priestor pre vedený rozhovor a riešenie konfliktov." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://lucia-danielova.github.io/pipinky-chat/" />
+    <meta property="og:title" content="Pozvánka do neutrálneho rozhovoru · Mediačný priestor" />
+    <meta property="og:description" content="AI mediátor nikoho nesúdi. Otvorený priestor pre pokojný rozhovor a férovú dohodu — vstup jedným kliknutím." />
+    <meta property="og:image" content="https://lucia-danielova.github.io/pipinky-chat/icons/og-share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -65,6 +71,7 @@
                   <span class="invite-landing-badge">📩 Pozvánka do rozhovoru</span>
                   <strong id="invite-landing-title" class="invite-landing-title">Súkromný rozhovor</strong>
                   <p id="invite-landing-meta" class="invite-landing-meta"></p>
+                  <p id="invite-trust-copy" class="invite-trust-copy">AI mediátor nikoho nesúdi ani neurčuje vinníka. Tvoj súkromný kouč zostáva viditeľný iba tebe.</p>
                   <div class="field invite-guest-field">
                     <label for="invite-guest-name">Kto vstupuje do rozhovoru? <span class="optional-tag">(nepovinné)</span></label>
                     <input id="invite-guest-name" type="text" maxlength="40" autocomplete="given-name" placeholder="Tvoje krstné meno (napr. Peter)" />
@@ -149,6 +156,7 @@
                       <button id="empty-create-button" class="button button-primary" type="button">+ Nový chat</button>
                       <button id="empty-join-button" class="button button-outline" type="button">Pripojiť sa odkazom</button>
                     </div>
+                    <button id="lobby-demo-button" class="button button-quiet button-sm" type="button">✨ Vyskúšať ukážkový rozhovor (30 s)</button>
                   </div>
 
                   <button id="open-create-fab" class="wa-fab" type="button" aria-label="Vytvoriť nový chat">
@@ -179,6 +187,11 @@
                       <label for="create-title">Názov <span class="optional-tag">(nepovinné)</span></label>
                       <input id="create-title" type="text" maxlength="100" placeholder="Napr. Domácnosť" />
                     </div>
+
+                    <label class="create-e2ee-toggle" for="create-e2ee-toggle">
+                      <input id="create-e2ee-toggle" type="checkbox" checked />
+                      <span>🔒 Koncové šifrovanie E2EE <small>(kľúč ostáva len v odkaze)</small></span>
+                    </label>
 
                     <button id="create-button" class="button button-primary full-width" type="submit">Nový chat <span aria-hidden="true">→</span></button>
                   </form>
@@ -213,9 +226,21 @@
                   </form>
 
                   <div id="join-role-picker" class="role-picker" aria-live="polite" hidden>
-                    <p class="eyebrow">Vyberte svoje meno</p>
+                    <p class="eyebrow">Voľba mena</p>
                     <h3 id="join-case-heading">Kto vstupuje do rozhovoru?</h3>
-                    <div id="join-role-buttons" class="role-buttons"></div>
+
+                    <form id="join-name-form" class="join-name-form">
+                      <div class="field">
+                        <label for="join-custom-name">Tvoje meno v rozhovore</label>
+                        <input id="join-custom-name" type="text" maxlength="40" autocomplete="given-name" placeholder="Napíš svoje meno (napr. Peter)" required />
+                      </div>
+                      <button id="join-confirm-name-button" class="button button-primary full-width" type="submit">Pripojiť sa do rozhovoru <span aria-hidden="true">→</span></button>
+                    </form>
+
+                    <div id="join-existing-roles-wrap" class="join-existing-roles-wrap">
+                      <p class="join-roles-divider">Alebo pokračuj pod voľným miestom / s PIN:</p>
+                      <div id="join-role-buttons" class="role-buttons"></div>
+                    </div>
 
                     <form id="join-pin-form" class="pin-confirm-box" hidden>
                       <p id="join-pin-title" class="pin-confirm-title"></p>
@@ -383,6 +408,7 @@
               <h1 id="case-title-display"></h1>
               <div class="case-meta-line">
                 <span id="room-participant-count" class="room-subtitle">1 účastník</span>
+                <span id="e2ee-status-badge" class="e2ee-status-badge" hidden title="Koncové šifrovanie AES-256-GCM je aktívne">🔒 E2EE</span>
                 <span id="room-invited-badge" class="room-invited-badge" hidden title="Pozvánka odoslaná — čaká sa na pripojenie" aria-label="Pozvaný ďalší účastník">
                   <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
@@ -406,6 +432,8 @@
 
           <div class="header-actions">
             <button id="header-invite-button" class="button button-invite" type="button">+ Pozvať</button>
+            <button id="blind-sync-button" class="button button-subtle header-blind-btn" type="button" title="Kyvadlová diplomacia: obaja napíšu svoj pohľad naslepo, AI ich spojí">🤝 Naslepo</button>
+            <button id="header-sound-toggle" class="button button-subtle header-sound-btn" type="button" aria-label="Stíšiť alebo zapnúť zvuky" title="Zvuky správ: Zapnuté" aria-pressed="true">🔊</button>
             <button
               id="chat-theme-toggle"
               class="button button-subtle theme-toggle-btn"
@@ -445,6 +473,12 @@
           </div>
         </header>
 
+        <button id="topic-anchor-bar" class="topic-anchor-bar" type="button" aria-expanded="false" hidden>
+          <span class="topic-anchor-label">Téma:</span>
+          <span id="topic-anchor-text" class="topic-anchor-text"></span>
+          <span id="topic-anchor-members" class="topic-anchor-members"></span>
+        </button>
+
         <div id="offline-status-banner" class="offline-status-banner" role="status" hidden>
           <span>📡 Ste offline — rozpísaný text je bezpečne uložený v zariadení.</span>
         </div>
@@ -483,6 +517,16 @@
               <div class="memory-column">
                 <h3>Dohody</h3>
                 <ul id="memory-agreements" class="memory-list"></ul>
+              </div>
+            </div>
+            <div id="ttl-settings-bar" class="ttl-settings-bar">
+              <div class="ttl-settings-copy">
+                <strong id="ttl-status-label">🛡️ Auto-vymazanie (TTL): 14 dní po dohode</strong>
+                <span>Prípad sa po uplynutí lehoty automaticky odstráni z databázy.</span>
+              </div>
+              <div class="ttl-settings-actions">
+                <button id="ttl-7d-button" class="button button-quiet button-sm" type="button">Nastaviť 7 dní</button>
+                <button id="ttl-14d-button" class="button button-quiet button-sm" type="button">Nastaviť 14 dní</button>
               </div>
             </div>
           </div>
@@ -586,6 +630,12 @@
             </div>
           </div>
 
+          <div id="chat-loading-skeleton" class="chat-loading-skeleton" aria-hidden="true" hidden>
+            <div class="skeleton-bubble is-left"></div>
+            <div class="skeleton-bubble is-center"></div>
+            <div class="skeleton-bubble is-right"></div>
+          </div>
+
           <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
 
           <div id="chat-empty" class="chat-empty">
@@ -609,6 +659,14 @@
         </div>
 
         <footer class="chat-dock">
+          <div id="pwa-install-banner" class="pwa-install-banner" role="status" hidden>
+            <span id="pwa-install-text" class="pwa-install-text">Pridať Mediačný priestor na plochu pre okamžité upozornenia?</span>
+            <div class="pwa-install-actions">
+              <button id="pwa-install-accept" class="button button-primary button-sm" type="button">Pridať na plochu</button>
+              <button id="pwa-install-dismiss" class="button button-quiet button-sm" type="button">Neskôr</button>
+            </div>
+          </div>
+
           <section id="coach-drawer" class="coach-drawer" aria-labelledby="coach-title" hidden>
             <div class="drawer-header">
               <div class="drawer-title-group">
@@ -775,6 +833,22 @@
             </div>
           </div>
 
+          <div id="reply-quote-bar" class="reply-quote-bar" role="status" hidden>
+            <div class="reply-quote-copy">
+              <strong id="reply-quote-author"></strong>
+              <span id="reply-quote-snippet"></span>
+            </div>
+            <button id="reply-quote-cancel" class="icon-button button-sm" type="button" aria-label="Zrušiť citovanie">×</button>
+          </div>
+
+          <div id="empty-starter-strip" class="empty-starter-strip" role="group" aria-label="Rýchle začiatky vety" hidden>
+            <button type="button" class="empty-starter-chip" data-prefix="Cítim sa teraz ">Cítim sa teraz…</button>
+            <button type="button" class="empty-starter-chip" data-prefix="Potreboval/a by som ">Potreboval/a by som…</button>
+            <button type="button" class="empty-starter-chip" data-prefix="Chápem, že pre teba je dôležité ">Chápem, že pre teba…</button>
+          </div>
+
+          <div id="char-counter-pill" class="char-counter-pill" aria-live="polite" hidden></div>
+
           <form id="message-form" class="message-form">
             <button id="attach-button" class="composer-plus-btn" type="button" title="Priložiť obrázok alebo dokument" aria-label="Priložiť obrázok alebo dokument" aria-expanded="false" aria-controls="attach-menu">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -893,6 +967,24 @@
       </section>
     </div>
 
+    <section id="closure-ritual-overlay" class="closure-ritual-overlay" role="dialog" aria-modal="true" aria-labelledby="closure-ritual-title" hidden>
+      <div class="closure-ritual-card">
+        <svg class="closure-knot-svg" viewBox="0 0 120 64" width="120" height="64" aria-hidden="true">
+          <path class="knot-line-left" d="M 10 32 C 30 8, 52 8, 60 32 C 68 56, 90 56, 110 32" fill="none" stroke="#CE6D51" stroke-width="5" stroke-linecap="round"/>
+          <path class="knot-line-right" d="M 110 32 C 90 8, 68 8, 60 32 C 52 56, 30 56, 10 32" fill="none" stroke="#436850" stroke-width="5" stroke-linecap="round"/>
+        </svg>
+        <p class="eyebrow">Dohoda potvrdená</p>
+        <h2 id="closure-ritual-title">Vaša dohoda je zapečatená</h2>
+        <p id="closure-ritual-summary" class="closure-ritual-summary"></p>
+        <p id="closure-ritual-seal" class="agreement-seal-badge"></p>
+        <div class="closure-ritual-actions">
+          <button id="closure-save-png" class="button button-primary" type="button">Uložiť kartu dohody (PNG)</button>
+          <button id="closure-export-pdf" class="button button-outline" type="button">Exportovať zápisnicu (PDF)</button>
+          <button id="closure-close" class="button button-quiet" type="button">Späť do rozhovoru</button>
+        </div>
+      </div>
+    </section>
+
     <dialog id="invite-dialog" class="modal-dialog" aria-labelledby="invite-title" aria-describedby="invite-description">
       <div class="lobby-form">
         <div class="invite-modal-header">
@@ -972,6 +1064,10 @@
         <h2 id="export-dialog-title">Exportovať zápisnicu</h2>
         <p class="modal-subtitle">Obsahuje fakty, dohody a verejný chat.</p>
         <div class="export-choices">
+          <button id="export-png-button" class="export-option" type="button">
+            <strong>Uložiť kartu dohody (PNG)</strong>
+            <span>Čistá pohľadnica schválenej dohody do galérie alebo WhatsAppu.</span>
+          </button>
           <button id="export-pdf-button" class="export-option" type="button">
             <strong>Uložiť ako PDF / Tlačiť</strong>
             <span>Prehľadne formátovaný dokument vhodný na uloženie alebo tlač.</span>
@@ -1034,6 +1130,36 @@
         </form>
 
         <section id="analyze-result" class="analyze-result" aria-live="polite" hidden></section>
+      </div>
+    </dialog>
+
+    <dialog id="blind-sync-dialog" class="modal-dialog modal-dialog-wide" aria-labelledby="blind-sync-title">
+      <div class="lobby-form">
+        <div class="invite-modal-header">
+          <div>
+            <p class="eyebrow">Kyvadlová diplomacia (Blind Sync)</p>
+            <h2 id="blind-sync-title">Oddelené vypočutie naslepo</h2>
+          </div>
+          <button id="blind-sync-close-x" class="icon-button" type="button" aria-label="Zavrieť kyvadlovú diplomaciu">×</button>
+        </div>
+        <p class="modal-subtitle">Každý napíše svoj pohľad bez toho, aby videl text druhého. Až keď odošlú obaja, AI pripraví spoločnú kartu zhody.</p>
+        <form id="blind-sync-form" class="lobby-form">
+          <div class="field">
+            <label for="blind-sync-topic">Téma kola</label>
+            <input id="blind-sync-topic" type="text" maxlength="120" placeholder="Napr. Ako si rozdelíme víkendové povinnosti" />
+          </div>
+          <div class="field">
+            <label for="blind-sync-input">Tvoj úprimný pohľad (zatiaľ ho nikto nevidí)</label>
+            <textarea id="blind-sync-input" rows="5" minlength="3" maxlength="1800" placeholder="Čo je pre teba teraz najdôležitejšie a čo potrebuješ?" required></textarea>
+          </div>
+          <p id="blind-sync-status" class="blind-sync-status" role="status" aria-live="polite" hidden></p>
+          <p id="blind-sync-error" class="error-message" role="alert" hidden></p>
+          <div class="modal-actions">
+            <button id="blind-sync-cancel" class="button button-quiet" type="button">Zavrieť</button>
+            <button id="blind-sync-submit" class="button button-primary" type="submit">Odoslať pohľad naslepo</button>
+          </div>
+        </form>
+        <section id="blind-sync-result" class="blind-sync-result" hidden></section>
       </div>
     </dialog>
 

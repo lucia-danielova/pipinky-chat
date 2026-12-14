@@ -198,3 +198,76 @@ test('end-to-end: create new chat, generate shareable link, join via link, and e
   assert.equal(updatedHistory.data.length, 2);
   assert.equal(updatedHistory.data[1].sender_name, 'Boris');
 });
+
+test('buildInviteUrl with token + e2eeKey omits password from URL and round-trips in hash', () => {
+  const url = buildInviteUrl('https://mediacia.example', '/', 'MED-CAFE01', 'tajne-heslo', {
+    token: 'tkn_24h_secret_value',
+    e2eeKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    title: 'Financie',
+    inviter: 'Lucia',
+  });
+  const parsedUrl = new URL(url);
+  assert.equal(parsedUrl.search, '');
+  assert.ok(!parsedUrl.hash.includes('tajne-heslo'));
+
+  const parsed = parseInviteFromLocation(parsedUrl);
+  assert.equal(parsed.code, 'MED-CAFE01');
+  assert.equal(parsed.password, '');
+  assert.equal(parsed.token, 'tkn_24h_secret_value');
+  assert.equal(parsed.e2eeKey, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+
+  const inputParsed = parseInviteInput(url);
+  assert.equal(inputParsed.token, 'tkn_24h_secret_value');
+  assert.equal(inputParsed.e2eeKey, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+});
+
+test('joining with custom p_display_name overrides generic slot label', async () => {
+  const sharedStorage = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (sharedStorage.has(k) ? sharedStorage.get(k) : null),
+    setItem: (k, v) => sharedStorage.set(k, String(v)),
+    removeItem: (k) => sharedStorage.delete(k),
+  };
+  const sessionA = new Map();
+  globalThis.sessionStorage = {
+    getItem: (k) => (sessionA.has(k) ? sessionA.get(k) : null),
+    setItem: (k, v) => sessionA.set(k, String(v)),
+    removeItem: (k) => sessionA.delete(k),
+  };
+
+  const creator = createLocalSupabaseClient();
+  await creator.auth.signInAnonymously({ options: { data: { display_name: 'Lucia' } } });
+  const created = await creator.rpc('create_conflict_case', {
+    p_title: 'Domácnosť',
+    p_password: 'most-11',
+    p_participants: ['Lucia', 'Účastník 2'],
+    p_creator_name: 'Lucia',
+  });
+  assert.equal(created.error, null);
+
+  const sessionB = new Map();
+  globalThis.sessionStorage = {
+    getItem: (k) => (sessionB.has(k) ? sessionB.get(k) : null),
+    setItem: (k, v) => sessionB.set(k, String(v)),
+    removeItem: (k) => sessionB.delete(k),
+  };
+  const guest = createLocalSupabaseClient();
+  const guestAuth = await guest.auth.signInAnonymously();
+  const joined = await guest.rpc('join_conflict_case', {
+    p_case_code: created.data.case_code,
+    p_password: 'most-11',
+    p_participant_name: 'Účastník 2',
+    p_display_name: 'Peter',
+  });
+  assert.equal(joined.error, null);
+  assert.equal(joined.data.display_name, 'Peter');
+
+  const msg = await guest.from('chat_messages').insert({
+    case_id: created.data.id,
+    sender_id: guestAuth.data.user.id,
+    sender_name: 'Peter',
+    message: 'Ahoj Lucia, som tu.',
+  });
+  assert.equal(msg.error, null);
+  assert.equal(msg.data.sender_name, 'Peter');
+});
