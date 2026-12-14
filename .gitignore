@@ -4,8 +4,10 @@ dist/
 .env
 !.env.example
 supabase/.temp/
+bun.lock
 *.jks
 *.keystore
 android/keystore.properties
 android/app/google-services.json
+
 

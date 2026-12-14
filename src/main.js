@@ -175,6 +175,11 @@ function resetAuthPrompt() {
     promptText.textContent = 'Prihlás sa cez Google a píš.';
   }
   setGoogleButtonLabel('Začať cez Google');
+  const gBtn = $('#google-signin-button');
+  if (gBtn) {
+    gBtn.classList.add('button-primary');
+    gBtn.classList.remove('button-outline');
+  }
 }
 
 function setAuthInvitePrompt(invite = pendingInviteFromLink) {
@@ -205,7 +210,12 @@ function setAuthInvitePrompt(invite = pendingInviteFromLink) {
     const topic = invite?.title && invite.title !== 'Súkromný rozhovor' ? ` k téme „${invite.title}“` : '';
     inviteTrust.textContent = `${who} ťa pozval/a do neutrálneho priestoru${topic}. AI mediátor nikoho nesúdi ani neurčuje vinníka. Tvoj súkromný kouč zostáva viditeľný iba tebe.`;
   }
-  setGoogleButtonLabel('Vstúpiť do rozhovoru cez Google');
+  setGoogleButtonLabel('Alebo pokračovať cez Google');
+  const gBtn = $('#google-signin-button');
+  if (gBtn) {
+    gBtn.classList.remove('button-primary');
+    gBtn.classList.add('button-outline');
+  }
 }
 
 function defaultCreatorName(user = currentUser) {
@@ -748,7 +758,7 @@ function setLobbyBusy(busy) {
   lobbyBusy = busy;
   document
     .querySelectorAll(
-      '#google-signin-button, #google-signout-button, #profile-button, #back-from-profile-button, #profile-save-button, #profile-photo-button, #profile-photo-remove, #open-join-button, #back-to-create-button, #back-from-create-button, #open-create-fab, #empty-create-button, #empty-join-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-name-form input, #join-name-form button, #join-pin-form input, #join-pin-form button, .recent-item',
+      '#google-signin-button, #invite-guest-join-button, #invite-guest-name, #google-signout-button, #profile-button, #back-from-profile-button, #profile-save-button, #profile-photo-button, #profile-photo-remove, #open-join-button, #back-to-create-button, #back-from-create-button, #open-create-fab, #empty-create-button, #empty-join-button, #create-room-form input, #create-room-form button, #join-room-form input, #join-room-form button, #join-name-form input, #join-name-form button, #join-pin-form input, #join-pin-form button, .recent-item',
     )
     .forEach((element) => {
       element.disabled = busy;
@@ -2356,6 +2366,63 @@ $('#demo-exit-signin-btn')?.addEventListener('click', () => {
   exitDemoMode({ startSignIn: true });
 });
 
+async function startGuestInviteJoin() {
+  if (lobbyBusy) return;
+  const guestInput = $('#invite-guest-name');
+  const nickname = String(guestInput?.value || '').trim().slice(0, 40);
+  clearMessage(loginError);
+  if (!nickname) {
+    showError(loginError, new Error('Zadajte svoje meno alebo prezývku pre vstup do rozhovoru.'));
+    guestInput?.focus();
+    return;
+  }
+  if (!pendingInviteFromLink) {
+    showError(loginError, new Error('Odkaz na pozvánku nie je k dispozícii.'));
+    return;
+  }
+  const invite = pendingInviteFromLink;
+  pendingInviteDisplayName = nickname;
+  pendingInviteFromLink = null;
+  setLobbyBusy(true);
+  try {
+    const { data, error } = await supabase.auth.signInAnonymously({
+      options: { data: { display_name: nickname } },
+    });
+    if (error) {
+      pendingInviteFromLink = invite;
+      throw error;
+    }
+    if (!data?.user) {
+      pendingInviteFromLink = invite;
+      throw new Error('Nepodarilo sa vytvoriť hosťovskú reláciu.');
+    }
+    saveProfile({ displayName: nickname }, data.user.id);
+    resetAuthPrompt();
+    updateAuthBar(data.user);
+    setLobbyBusy(false);
+    await verifyAndPreviewJoin(invite.code, invite.password, {
+      fromLink: true,
+      token: invite.token || '',
+      e2eeKey: invite.e2eeKey || '',
+    });
+  } catch (error) {
+    showError(loginError, error);
+  } finally {
+    setLobbyBusy(false);
+  }
+}
+
+$('#invite-guest-join-button')?.addEventListener('click', () => {
+  void startGuestInviteJoin();
+});
+
+$('#invite-guest-name')?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    void startGuestInviteJoin();
+  }
+});
+
 /* Lobby Event Wiring */
 $('#google-signin-button').addEventListener('click', async () => {
   if (lobbyBusy) return;
@@ -3185,6 +3252,27 @@ async function verifyAndPreviewJoin(
     }
     rolePicker.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   } catch (error) {
+    if (
+      fromLink &&
+      currentUser?.is_anonymous &&
+      /permission|insufficient|prihlás|verified/i.test(String(error?.message || ''))
+    ) {
+      pendingInviteFromLink = {
+        code: String(rawCodeInput || '').trim().toUpperCase(),
+        password: String(rawPasswordInput || ''),
+        ...(token ? { token } : {}),
+        ...(e2eeKey ? { e2eeKey } : {}),
+      };
+      void supabase.auth.signOut().catch(() => {});
+      setAuthInvitePrompt(pendingInviteFromLink);
+      showError(
+        loginError,
+        new Error(
+          'Vstup bez Google účtu vyžaduje mať publikované aktualizované firestore.rules vo Firebase Console. Zatiaľ použite tlačidlo „Alebo pokračovať cez Google“ nižšie.',
+        ),
+      );
+      return;
+    }
     showError(loginError, error);
   } finally {
     setLobbyBusy(false);

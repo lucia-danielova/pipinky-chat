@@ -89,8 +89,8 @@
 
       <h2>1. Aké údaje spracúvame</h2>
       <ul>
-        <li><strong>Údaje o prihlásení (Google / Firebase Authentication):</strong> meno, e-mailová adresa a technický identifikátor používateľa (UID) potrebné na overenie prístupu do súkromných miestností.</li>
-        <li><strong>Obsah miestností (Google Cloud Firestore):</strong> názov miestnosti, zoznam účastníkov, správy, návrhy dohôd a pamäť prípadu.</li>
+        <li><strong>Údaje o prihlásení (Google / Firebase Authentication):</strong> pri prihlásení cez Google meno, e-mail a UID; pri vstupe hosťa cez odkaz iba zadaná prezývka a dočasný anonymný UID potrebný na overenie prístupu do konkrétnej miestnosti.</li>
+        <li><strong>Obsah miestností (Google Cloud Firestore):</strong> názov miestnosti, zoznam účastníkov, správy (pri zapnutom E2EE uložené v šifrovanej podobe `AES-256-GCM`), návrhy dohôd a pamäť prípadu s voliteľným automatickým vymazaním (TTL).</li>
         <li><strong>Upozornenia na správy (Firebase Cloud Messaging):</strong> technický push token zariadenia, aby vám telefón mohol doručiť upozornenie na novú správu aj pri zamknutej obrazovke.</li>
       </ul>
 

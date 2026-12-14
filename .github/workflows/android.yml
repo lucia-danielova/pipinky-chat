@@ -95,8 +95,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || '1' }}
-          ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '1.0' }}
+          ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || github.run_number }}
+          ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }}
         run: bash gradlew assembleRelease bundleRelease
 
       - name: Clean up temporary keystore

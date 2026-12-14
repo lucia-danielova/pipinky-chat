@@ -73,6 +73,12 @@ service cloud.firestore {
     //   - /cases/{caseId}/blind_rounds/{roundId}
     //   - /cases/{caseId}/blind_rounds/{roundId}/entries/{uid}
     //
+    // Authentication Policy:
+    //   - Requires an active Firebase Auth session (`request.auth != null`) via `isSignedIn()`.
+    //   - Both Google-authenticated users and Firebase Anonymous Auth users (nickname-only
+    //     invited guests without email_verified) are permitted; room access is gated by
+    //     `/case_invites/{caseCode}` + `joinProof == case.joinKey` + `isCaseMember(caseId)`.
+    //
     // ===============================================================
 
     // Global Safety Net: default deny everything
@@ -83,16 +89,15 @@ service cloud.firestore {
     // ===============================================================
     // Reusable Hardened Primitives
     // ===============================================================
+    // Check if the user has an active Firebase Auth session (Google or Anonymous Auth).
+    // Strict `email_verified == true` is intentionally omitted so invited Anonymous Auth
+    // nickname users can join rooms with a valid case code + password/joinProof.
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -282,16 +287,16 @@ service cloud.firestore {
     // Collection 1: /case_invites/{caseCode}
     // ===============================================================
     match /case_invites/{caseCode} {
-      allow get: if isVerifiedUser() && isValidCaseCode(caseCode);
+      allow get: if isSignedIn() && isValidCaseCode(caseCode);
       allow list: if false;
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidCaseCode(caseCode)
         && isValidCaseInvite(incoming(), caseCode)
         && incoming().creatorUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && existsAfter(/databases/$(database)/documents/cases/$(incoming().caseId));
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidCaseCode(caseCode)
         && isValidCaseInvite(incoming(), caseCode)
         && incoming().caseId == existing().caseId
@@ -309,7 +314,7 @@ service cloud.firestore {
           isCaseMember(existing().caseId)
           || existsAfter(/databases/$(database)/documents/cases/$(existing().caseId)/members/$(request.auth.uid))
         );
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidCaseCode(caseCode)
         && isCaseMember(existing().caseId);
     }
@@ -318,9 +323,9 @@ service cloud.firestore {
     // Collection 2: /cases/{caseId}
     // ===============================================================
     match /cases/{caseId} {
-      allow get: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
+      allow get: if isSignedIn() && isValidId(caseId) && isCaseMember(caseId);
       allow list: if false;
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(caseId)
         && isValidCase(incoming(), caseId)
         && incoming().creatorUid == request.auth.uid
@@ -328,7 +333,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && existsAfter(/databases/$(database)/documents/cases/$(caseId)/members/$(request.auth.uid))
         && existsAfter(/databases/$(database)/documents/case_invites/$(incoming().caseCode));
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(caseId)
         && isValidCase(incoming(), caseId)
         && isCaseMember(caseId)
@@ -350,13 +355,13 @@ service cloud.firestore {
             'phase', 'paceStatus', 'temperatureScore', 'caseMemory', 'lastMediatorAt', 'expiresAt', 'updatedAt'
           ])
         );
-      allow delete: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
+      allow delete: if isSignedIn() && isValidId(caseId) && isCaseMember(caseId);
 
       // Subcollection 2a: /cases/{caseId}/members/{memberUid}
       match /members/{memberUid} {
-        allow get: if isVerifiedUser() && isValidId(caseId) && isValidId(memberUid) && isCaseMember(caseId);
-        allow list: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
-        allow create: if isVerifiedUser()
+        allow get: if isSignedIn() && isValidId(caseId) && isValidId(memberUid) && isCaseMember(caseId);
+        allow list: if isSignedIn() && isValidId(caseId) && isCaseMember(caseId);
+        allow create: if isSignedIn()
           && isValidId(caseId)
           && isValidId(memberUid)
           && isOwner(memberUid)
@@ -365,7 +370,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/cases/$(caseId))
           && getAfter(/databases/$(database)/documents/cases/$(caseId)).data.joinKey == incoming().joinProof;
-        allow update: if isVerifiedUser()
+        allow update: if isSignedIn()
           && isValidId(caseId)
           && isValidId(memberUid)
           && isOwner(memberUid)
@@ -379,14 +384,14 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'participantName', 'slotName', 'online', 'expiresAt', 'updatedAt'
           ]);
-        allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(memberUid) && isCaseMember(caseId);
+        allow delete: if isSignedIn() && isValidId(caseId) && isValidId(memberUid) && isCaseMember(caseId);
       }
 
       // Subcollection 2b: /cases/{caseId}/messages/{messageId}
       match /messages/{messageId} {
-        allow get: if isVerifiedUser() && isValidId(caseId) && isValidId(messageId) && isCaseMember(caseId);
-        allow list: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
-        allow create: if isVerifiedUser()
+        allow get: if isSignedIn() && isValidId(caseId) && isValidId(messageId) && isCaseMember(caseId);
+        allow list: if isSignedIn() && isValidId(caseId) && isCaseMember(caseId);
+        allow create: if isSignedIn()
           && isValidId(caseId)
           && isValidId(messageId)
           && isValidChatMessage(incoming(), caseId, messageId)
@@ -394,14 +399,14 @@ service cloud.firestore {
           && incoming().authorUid == request.auth.uid
           && incoming().createdAt == request.time;
         allow update: if false;
-        allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(messageId) && isCaseMember(caseId);
+        allow delete: if isSignedIn() && isValidId(caseId) && isValidId(messageId) && isCaseMember(caseId);
       }
 
       // Subcollection 2c: /cases/{caseId}/agreements/{agreementId}
       match /agreements/{agreementId} {
-        allow get: if isVerifiedUser() && isValidId(caseId) && isValidId(agreementId) && isCaseMember(caseId);
-        allow list: if isVerifiedUser() && isValidId(caseId) && isCaseMember(caseId);
-        allow create: if isVerifiedUser()
+        allow get: if isSignedIn() && isValidId(caseId) && isValidId(agreementId) && isCaseMember(caseId);
+        allow list: if isSignedIn() && isValidId(caseId) && isCaseMember(caseId);
+        allow create: if isSignedIn()
           && isValidId(caseId)
           && isValidId(agreementId)
           && isValidAgreement(incoming(), caseId, agreementId)
@@ -410,7 +415,7 @@ service cloud.firestore {
           && incoming().status == 'pending'
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerifiedUser()
+        allow update: if isSignedIn()
           && isValidId(caseId)
           && isValidId(agreementId)
           && isValidAgreement(incoming(), caseId, agreementId)
@@ -423,7 +428,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['acceptedBy', 'status', 'expiresAt', 'updatedAt']);
-        allow delete: if isVerifiedUser() && isValidId(caseId) && isValidId(agreementId) && isCaseMember(caseId);
+        allow delete: if isSignedIn() && isValidId(caseId) && isValidId(agreementId) && isCaseMember(caseId);
       }
 
       // Subcollection 2d: /cases/{caseId}/push_tokens/{uid} (Server-only / Admin-SDK)

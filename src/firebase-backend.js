@@ -3,9 +3,11 @@ import {
   GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
+  signInAnonymously as firebaseSignInAnonymously,
   signInWithCredential,
   signInWithPopup,
   signOut as firebaseSignOut,
+  updateProfile as firebaseUpdateProfile,
 } from 'firebase/auth';
 import {
   collection,
@@ -384,7 +386,7 @@ export function createFirebaseClient() {
     await authReadyPromise;
     const fbUser = auth.currentUser;
     if (!fbUser) {
-      throw new Error('Najprv sa prihláste cez Google účet.');
+      throw new Error('Najprv vstúpte cez prezývku alebo Google účet.');
     }
     return mapFirebaseUser(fbUser);
   }
@@ -462,8 +464,30 @@ export function createFirebaseClient() {
         return { data: { user: null, session: null }, error: buildError(error?.message || 'Prihlásenie cez Google zlyhalo.') };
       }
     },
-    async signInAnonymously() {
-      return clientAuth.signInWithGoogle();
+    async signInAnonymously({ options } = {}) {
+      const preferredName = String(options?.data?.display_name || '').trim().slice(0, 40);
+      try {
+        const result = await firebaseSignInAnonymously(auth);
+        if (preferredName && result?.user) {
+          await firebaseUpdateProfile(result.user, { displayName: preferredName }).catch(() => {});
+        }
+        const user = mapFirebaseUser(auth.currentUser || result?.user);
+        return { data: { user, session: user ? { user } : null }, error: null };
+      } catch (error) {
+        const code = String(error?.code || '');
+        if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+          return {
+            data: { user: null, session: null },
+            error: buildError(
+              'Rýchly vstup cez prezývku vyžaduje zapnúť Anonymous prihlásenie vo Firebase Console (Authentication → Sign-in method → Anonymous). Zatiaľ použite tlačidlo Google nižšie.',
+            ),
+          };
+        }
+        return {
+          data: { user: null, session: null },
+          error: buildError(error?.message || 'Vstup cez prezývku zlyhal.'),
+        };
+      }
     },
     async signOut() {
       await firebaseSignOut(auth);

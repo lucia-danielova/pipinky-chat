@@ -6,11 +6,14 @@ Mobilná a webová aplikácia pre pokojnú komunikáciu a riešenie konfliktov v
 
 - **Frontend (`src/`, `index.html`)**: SPA v čistom JavaScripte + CSS s podporou PWA a Android Capacitor (`com.pipinky.chat`). Webová verzia beží na GitHub Pages (`https://lucia-danielova.github.io/pipinky-chat/`).
 - **Databáza a autentifikácia (`Firebase`)**:
-  - Prihlasovanie cez Google (`@capacitor-firebase/authentication` na Androide, Firebase Auth Popup na webe).
-  - Real-time synchronizácia miestností, správ, dohôd a členov v **Cloud Firestore** s offline lokálnou cache (`persistentLocalCache`).
-  - Prístupové pravidlá v `firestore.rules` vyžadujú overený Google účet a členstvo v miestnosti (`cases/{caseId}/members/{uid}`).
+  - Prihlasovanie cez Google (`@capacitor-firebase/authentication` na Androide, Firebase Auth Popup na webe) a rýchly anonymný vstup cez prezývku (`signInAnonymously`) pre pozvaných účastníkov.
+  - Real-time synchronizácia miestností, správ, dohôd a členov v **Cloud Firestore** s offline lokálnou cache (`persistentLocalCache`) a voliteľným koncovým šifrovaním E2EE (`AES-256-GCM`, kľúč v `#` fragmente pozvánky).
+  - Prístupové pravidlá v `firestore.rules` vyžadujú prihlásenú reláciu (`request.auth != null`) a členstvo v miestnosti (`cases/{caseId}/members/{uid}` + `joinProof`) s ochranou proti falošným poliam a expiráciou (TTL).
 - **AI a Push server (`server.ts` na Renderi)**:
-  - `POST /api/mediate`: kryptograficky overuje Firebase ID Token (`verifyFirebaseIdToken`), overuje členstvo v miestnosti (ak je konfigurovaný service account), drží in-flight zámok proti dvojkliku, komprimuje históriu správ na posledných 10 správ + štruktúrovanú pamäť, izoluje používateľský vstup v XML tagoch proti prompt injection, uplatňuje deterministický SK/CZ krízový istič (`Stop Mediating` pri násilí/sebapoškodení) a komunikuje s Gemini API.
+  - Verejná adresa API sa konfiguruje cez GitHub Secret `VITE_MEDIATOR_API_URL` (`https://mediacny-priestor.onrender.com`).
+  - `POST /api/mediate`, `POST /api/voice-to-calm`, `POST /api/blind-sync/submit`: kryptograficky overujú Firebase ID Token (`verifyFirebaseIdToken`), overujú členstvo v miestnosti, držia in-flight zámok proti dvojkliku, komprimujú históriu na posledných 12 správ + pamäť prípadu, izolujú vstup v XML tagoch a spúšťajú deterministický SK/CZ krízový istič.
+  - `POST /api/invites/token` & `POST /api/invites/claim`: jednorazové 24h pozvánky bez hesla v URL a serverové Seat Locking.
+  - `POST /api/cases/:caseId/ttl`: nastavenie automatického vymazania prípadu v Firestore (`expiresAt`).
   - `POST /api/report-ai`: ukladá hlásenia nevhodných odpovedí AI do kolekcie `ai_reports` (požiadavka Google Play AIGC Policy).
   - `POST /api/push/register` & `POST /api/push/notify`: registrácia a odosielanie push notifikácií cez Firebase Cloud Messaging.
 
