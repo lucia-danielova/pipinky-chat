@@ -9,5 +9,7 @@ bun.lock
 *.keystore
 android/keystore.properties
 android/app/google-services.json
+playwright-report/
+test-results/
 
 

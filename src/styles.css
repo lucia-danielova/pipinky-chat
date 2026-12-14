@@ -1758,6 +1758,44 @@ input::placeholder, textarea::placeholder { color: #9c8f97; }
 .composer-send-btn:active:not(:disabled) { transform: scale(0.95); }
 
 .mediator-actions { display: flex; align-items: stretch; gap: 8px; margin-top: 8px; }
+.neutrality-check-button { min-height: 42px; white-space: nowrap; font-size: 12px; }
+.privacy-info-button {
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-warm);
+  color: var(--text-strong);
+  font-size: 11px;
+  font-weight: 700;
+}
+.privacy-info-button:hover { border-color: var(--accent); }
+.offline-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-warm);
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.offline-status-banner[hidden] { display: none; }
+.offline-status-banner .button { flex: none; }
+.privacy-fact {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-warm);
+}
+.privacy-fact h3 { margin: 0 0 6px; color: var(--text-strong); font-size: 14px; }
+.privacy-fact p { margin: 0 0 6px; }
+.privacy-fact p:last-child { margin-bottom: 0; }
+.privacy-fact + .privacy-fact { margin-top: 10px; }
 .button-mediator {
   flex: 1;
   min-width: 0;
@@ -2284,6 +2322,7 @@ input::placeholder, textarea::placeholder { color: #9c8f97; }
   .composer-send-btn { width: 38px; height: 38px; }
   .message-form textarea { min-height: 38px; font-size: 16px; }
   .mediator-actions { flex-wrap: wrap; }
+  .neutrality-check-button { flex: 1 1 100%; }
   .mediator-tools { display: none; }
   .chat-dock:has(#message-input:focus) .mediator-actions { display: none; }
   .coach-drawer { right: 10px; left: 10px; padding: 15px; max-height: 78vh; border-radius: 22px; }
