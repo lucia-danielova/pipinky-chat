@@ -334,7 +334,7 @@ async function requestGeminiMediator({
     : /\/(api\/mediate|functions\/v1\/mediate)$/i.test(apiBase)
       ? apiBase
       : `${apiBase}/api/mediate`;
-  const response = await fetch(endpoint, {
+  const requestInit = {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -358,7 +358,25 @@ async function requestGeminiMediator({
       draftMessage,
       transcriptText,
     }),
-  });
+  };
+
+  let response;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch(endpoint, requestInit);
+      if (attempt === 0 && (response.status === 502 || response.status === 503 || response.status === 504)) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        continue;
+      }
+      break;
+    } catch (err) {
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        continue;
+      }
+      throw err;
+    }
+  }
 
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.ok || !payload?.result) {
@@ -383,6 +401,11 @@ async function requestGeminiMediator({
 
 export function createFirebaseClient() {
   const agreementCaseMap = new Map();
+  const warmApiBase = (import.meta.env?.VITE_MEDIATOR_API_URL || '').replace(/\/+$/, '');
+  if (warmApiBase && typeof fetch === 'function' && !/\/functions\/v1\/mediate$/i.test(warmApiBase)) {
+    const healthUrl = `${warmApiBase.replace(/\/api\/mediate$/i, '')}/api/health`;
+    fetch(healthUrl, { method: 'GET', mode: 'cors' }).catch(() => {});
+  }
   let lastOwnMessageAt = 0;
   let lastCoachAt = 0;
 

@@ -1,0 +1,17 @@
+name: Keep Mediator Server Warm
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render mediator health endpoint
+        run: |
+          curl -fsS --max-time 35 https://mediacny-priestor.onrender.com/api/health
