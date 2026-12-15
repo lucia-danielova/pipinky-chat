@@ -13,7 +13,7 @@ def releaseKeyPassword = System.getenv('ANDROID_KEY_PASSWORD') ?: keystoreProper
 def hasReleaseSigning = releaseStoreFilePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
 
 def envVersionCode = System.getenv('ANDROID_VERSION_CODE')
-def appVersionCode = (envVersionCode && envVersionCode.isInteger()) ? envVersionCode.toInteger() : 1
+def appVersionCode = (envVersionCode && envVersionCode.isInteger()) ? envVersionCode.toInteger() : 65
 def appVersionName = System.getenv('ANDROID_VERSION_NAME') ?: "1.0"
 
 android {
