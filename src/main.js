@@ -6390,7 +6390,7 @@ function updateRoomSubtitle() {
   }
   const headerInviteBtn = $('#header-invite-button');
   if (headerInviteBtn) {
-    headerInviteBtn.hidden = !status.canInviteMore;
+    headerInviteBtn.hidden = joinedCount >= 2 || !status.canInviteMore;
   }
   const menuInviteBtn = $('#menu-invite-button');
   if (menuInviteBtn) {
