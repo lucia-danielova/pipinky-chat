@@ -346,12 +346,6 @@
                     <button id="profile-notif-button" class="button button-quiet button-sm" type="button">Povoliť</button>
                   </div>
                   <div class="profile-toggle-row">
-                    <label class="profile-toggle-label" for="profile-pro-toggle">
-                      <span>Rozšírené nástroje mediácie</span>
-                    </label>
-                    <input id="profile-pro-toggle" class="profile-switch" type="checkbox" />
-                  </div>
-                  <div class="profile-toggle-row">
                     <label class="profile-toggle-label" for="profile-stickers-toggle">
                       <span>Nálepky okolo chatu</span>
                     </label>
@@ -398,7 +392,7 @@
         </div>
         <header class="case-header">
           <div class="case-identity">
-            <button id="header-back-button" class="header-back-btn" type="button" aria-label="Späť na zoznam chatov" title="Späť na chaty">
+            <button id="header-back-button" class="header-back-btn" type="button" aria-label="Späť na zoznam chatov (členstvo ostáva zachované)" title="Späť na zoznam chatov (členstvo ostáva zachované)">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M15 18l-6-6 6-6"/>
               </svg>
@@ -460,17 +454,7 @@
                 <button id="memory-button" class="button button-subtle" type="button" aria-expanded="false" aria-controls="memory-panel">🧠 Pamäť prípadu &amp; Dohody</button>
                 <button id="blind-sync-button" class="button button-subtle" type="button" aria-label="Kyvadlová diplomacia naslepo" title="Kyvadlová diplomacia: obaja napíšu svoj pohľad naslepo, AI ich spojí">🤝 Kyvadlová diplomacia (Naslepo)</button>
                 <button id="neutrality-check-button" class="button button-subtle" type="button" aria-label="Požiadať AI mediátora o kontrolu nestrannosti">⚖️ Skontrolovať nestrannosť</button>
-                <div class="menu-select-row">
-                  <label for="mediator-mode-select">Režim mediátora</label>
-                  <select id="mediator-mode-select" aria-label="Režim mediátora">
-                    <option value="auto" selected>Auto</option>
-                    <option value="facilitate">Facilitovať</option>
-                    <option value="reframe">Preformulovať</option>
-                    <option value="needs">Potreby</option>
-                    <option value="reality_check">Reality Check</option>
-                    <option value="agreement">Dohoda</option>
-                  </select>
-                </div>
+                <button id="propose-agreement-button" class="button button-subtle" type="button">🤝 Navrhnúť dohodu</button>
                 <button id="timeout-button" class="button button-subtle" type="button">⏸️ Chvíľa pre seba (Pauza)</button>
                 <button id="menu-analyze-button" class="button button-subtle" type="button">📋 Analyzovať skopírovaný chat</button>
                 <button id="export-button" class="button button-subtle" type="button" aria-label="Exportovať zápis" title="Exportovať zápis">📄 Zápisnica &amp; Export</button>
@@ -495,12 +479,22 @@
 
                 <p class="menu-section-title">Bezpečie &amp; správa</p>
                 <button id="crisis-card-button" class="button button-subtle" type="button" title="Tiesňová karta a súkromná podpora">🆘 Krízová pomoc (112)</button>
-                <button id="delete-case-button" class="button button-subtle button-danger-subtle" type="button" aria-label="Opustiť miestnosť natrvalo" title="Natrvalo zmazať miestnosť">🗑️ Zmazať miestnosť</button>
-                <button id="logout-button" class="button button-subtle" type="button" aria-label="Zavrieť náhľad" title="Späť na zoznam chatov">← Zavrieť rozhovor</button>
+                <button id="delete-case-button" class="button button-subtle button-danger-subtle" type="button" aria-label="Opustiť a natrvalo zmazať miestnosť" title="Natrvalo zmazať miestnosť pre všetkých">🗑️ Opustiť a zmazať natrvalo</button>
+                <button id="logout-button" class="button button-subtle" type="button" aria-label="Zavrieť náhľad (členstvo ostáva)" title="Späť na zoznam chatov — členstvo v miestnosti ostáva zachované">← Zavrieť náhľad (členstvo ostáva)</button>
               </div>
             </div>
           </div>
         </header>
+
+        <div id="active-mode-banner" class="active-mode-banner" role="status" aria-live="polite" hidden>
+          <div id="active-blind-chip" class="active-mode-chip is-blind" hidden>
+            <span>🙈 Režim Naslepo je aktívny</span>
+            <button id="active-blind-open" class="active-mode-chip-btn" type="button">Otvoriť</button>
+          </div>
+          <div id="active-pause-chip" class="active-mode-chip is-pause" hidden>
+            <span id="active-pause-label">⏸️ Pauza</span>
+          </div>
+        </div>
 
         <div id="topic-anchor-bar" class="topic-anchor-bar" role="region" aria-label="Informácie a oznámenia miestnosti" hidden>
           <div class="topic-anchor-main">
@@ -510,10 +504,24 @@
               <span id="topic-anchor-members" class="topic-anchor-members"></span>
               <span id="e2ee-status-badge" class="e2ee-status-badge" hidden title="Koncové šifrovanie AES-256-GCM je aktívne">🔒 E2EE</span>
               <span id="current-user" class="user-meta"></span>
-              <button id="copy-invite-button" class="invite-button" type="button" title="Zobraziť zdieľací odkaz na pozvánku">
+              <div class="code-copy-group">
+                <span class="code-copy-prefix">Kód:</span>
                 <span id="case-code-badge" class="case-code"></span>
-                <span class="invite-sep" aria-hidden="true">·</span>
-                <span class="invite-label">Pozvať</span>
+                <button
+                  id="copy-code-icon-btn"
+                  class="copy-code-icon-btn"
+                  type="button"
+                  aria-label="Skopírovať kód miestnosti"
+                  title="Skopírovať kód miestnosti"
+                >
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="7" y="7" width="9" height="9" rx="2"/>
+                    <path d="M4 13H3.5A1.5 1.5 0 0 1 2 11.5v-8A1.5 1.5 0 0 1 3.5 2h8A1.5 1.5 0 0 1 13 3.5V4"/>
+                  </svg>
+                </button>
+              </div>
+              <button id="copy-invite-button" class="invite-button" type="button" title="Zobraziť zdieľací odkaz na pozvánku">
+                <span class="invite-label">Pozvať odkazom</span>
               </button>
             </div>
             <p id="topic-anchor-notice" class="topic-anchor-notice" hidden></p>
@@ -544,32 +552,53 @@
               </div>
               <button id="memory-close" class="icon-button" type="button" aria-label="Zavrieť pamäť prípadu">×</button>
             </div>
-            <div class="memory-grid">
-              <div class="memory-column">
-                <h3>Zaznamenané fakty</h3>
-                <ul id="memory-facts" class="memory-list"></ul>
+            <div class="memory-tabs" role="tablist" aria-label="Sekcie pamäte prípadu">
+              <button id="memory-tab-overview" class="memory-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="memory-overview-pane">Prehľad prípadu</button>
+              <button id="memory-tab-agreements" class="memory-tab" type="button" role="tab" aria-selected="false" aria-controls="memory-agreements-pane">
+                <span>Dohody</span>
+                <span id="memory-agreements-count" class="memory-tab-count">0</span>
+              </button>
+            </div>
+            <div id="memory-overview-pane" class="memory-pane" role="tabpanel" aria-labelledby="memory-tab-overview">
+              <div class="memory-grid">
+                <div class="memory-column">
+                  <h3>Zaznamenané fakty</h3>
+                  <ul id="memory-facts" class="memory-list"></ul>
+                </div>
+                <div class="memory-column">
+                  <h3>Možné potreby</h3>
+                  <ul id="memory-needs" class="memory-list"></ul>
+                </div>
+                <div class="memory-column">
+                  <h3>Otvorené otázky</h3>
+                  <ul id="memory-questions" class="memory-list"></ul>
+                </div>
               </div>
-              <div class="memory-column">
-                <h3>Možné potreby</h3>
-                <ul id="memory-needs" class="memory-list"></ul>
-              </div>
-              <div class="memory-column">
-                <h3>Otvorené otázky</h3>
-                <ul id="memory-questions" class="memory-list"></ul>
-              </div>
-              <div class="memory-column">
-                <h3>Dohody</h3>
-                <ul id="memory-agreements" class="memory-list"></ul>
+              <div id="ttl-settings-bar" class="ttl-settings-bar">
+                <div class="ttl-settings-copy">
+                  <strong id="ttl-status-label">🛡️ Auto-vymazanie (TTL): 14 dní po dohode</strong>
+                  <span>Prípad sa po uplynutí lehoty automaticky odstráni z databázy.</span>
+                </div>
+                <div class="ttl-settings-actions">
+                  <button id="ttl-7d-button" class="button button-quiet button-sm" type="button">Nastaviť 7 dní</button>
+                  <button id="ttl-14d-button" class="button button-quiet button-sm" type="button">Nastaviť 14 dní</button>
+                </div>
               </div>
             </div>
-            <div id="ttl-settings-bar" class="ttl-settings-bar">
-              <div class="ttl-settings-copy">
-                <strong id="ttl-status-label">🛡️ Auto-vymazanie (TTL): 14 dní po dohode</strong>
-                <span>Prípad sa po uplynutí lehoty automaticky odstráni z databázy.</span>
+            <div id="memory-agreements-pane" class="memory-pane" role="tabpanel" aria-labelledby="memory-tab-agreements" hidden>
+              <div class="memory-agreements-sections">
+                <div class="memory-column">
+                  <h3>Aktívne návrhy dohôd</h3>
+                  <ul id="memory-active-agreements" class="memory-agreements-cards"></ul>
+                </div>
+                <div class="memory-column">
+                  <h3>Schválené dohody</h3>
+                  <ul id="memory-accepted-agreements" class="memory-agreements-cards"></ul>
+                </div>
               </div>
-              <div class="ttl-settings-actions">
-                <button id="ttl-7d-button" class="button button-quiet button-sm" type="button">Nastaviť 7 dní</button>
-                <button id="ttl-14d-button" class="button button-quiet button-sm" type="button">Nastaviť 14 dní</button>
+              <div class="memory-agreements-actions">
+                <button id="memory-new-agreement-btn" class="button button-primary button-sm" type="button">+ Navrhnúť dohodu</button>
+                <button id="memory-export-png-btn" class="button button-outline button-sm" type="button">Uložiť kartu (PNG)</button>
               </div>
             </div>
           </div>
@@ -818,11 +847,6 @@
           <p id="chat-error" class="error-message" role="alert" hidden></p>
           <p id="chat-notice" class="notice-message" role="status" hidden></p>
 
-          <div id="attach-menu" class="attach-menu" role="menu" aria-label="Pridať do chatu" hidden>
-            <button id="attach-image-option" class="attach-menu-item" type="button" role="menuitem">📷 Obrázok / Screenshot</button>
-            <button id="attach-file-option" class="attach-menu-item" type="button" role="menuitem">📄 Dokument (PDF, Word, TXT…)</button>
-            <button id="propose-agreement-button" class="attach-menu-item pro-only" type="button" role="menuitem">🤝 Navrhnúť dohodu</button>
-          </div>
           <input id="attach-image-input" type="file" accept="image/*" hidden />
           <input id="attach-file-input" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.odt,.rtf,.md,application/pdf,text/plain" hidden />
 
@@ -888,25 +912,30 @@
             <button type="button" class="empty-starter-chip" data-prefix="Chápem, že pre teba je dôležité ">Chápem, že pre teba…</button>
           </div>
 
+          <div id="typing-indicator-bar" class="typing-indicator-bar" role="status" aria-live="polite" hidden>
+            <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span id="typing-indicator-text">Druhá strana práve píše…</span>
+          </div>
+
           <div id="char-counter-pill" class="char-counter-pill" aria-live="polite" hidden></div>
 
           <form id="message-form" class="message-form">
-            <button id="attach-button" class="composer-plus-btn" type="button" title="Priložiť obrázok alebo dokument" aria-label="Priložiť obrázok alebo dokument" aria-expanded="false" aria-controls="attach-menu">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-              </svg>
-            </button>
-            <button id="sticker-button" class="composer-sticker-btn" type="button" title="Poslať nálepku" aria-label="Poslať nálepku" aria-expanded="false" aria-controls="sticker-drawer">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9"/>
-                <path d="M8.5 14.5s1.4 2 3.5 2 3.5-2 3.5-2"/>
-                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/>
-                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/>
+            <button id="soften-tone-button" class="composer-soften-btn" type="button" title="Zjemniť tón vlastnej správy pred odoslaním" aria-label="Zjemniť tón správy pred odoslaním">✨</button>
+            <button
+              id="starter-toggle-button"
+              class="composer-starter-btn"
+              type="button"
+              title="Štartovacie frázy"
+              aria-label="Štartovacie frázy"
+              aria-expanded="false"
+              aria-controls="empty-starter-strip"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18h6M10 22h4M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/>
               </svg>
             </button>
             <label class="sr-only" for="message-input">Vaša správa</label>
             <textarea id="message-input" name="message" rows="1" maxlength="2000" placeholder="Napíš správu…"></textarea>
-            <button id="soften-tone-button" class="composer-soften-btn" type="button" title="Zjemniť tón správy pred odoslaním" aria-label="Zjemniť tón správy pred odoslaním" hidden>✨</button>
             <button id="voice-button" class="composer-voice-btn" type="button" title="Nahrať hlasovú správu" aria-label="Nahrať hlasovú správu">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -922,12 +951,39 @@
           </form>
 
           <div class="mediator-actions">
-            <button id="mediate-button" class="button button-mediator" type="button">
-              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 2l1.6 4.4L16 8l-4.4 1.6L10 14l-1.6-4.4L4 8l4.4-1.6L10 2Z"/>
-              </svg>
-              <span class="mediator-label">Vyvolať mediátora</span>
-            </button>
+            <div class="mediator-split-group">
+              <button id="mediate-button" class="button button-mediator" type="button">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 2l1.6 4.4L16 8l-4.4 1.6L10 14l-1.6-4.4L4 8l4.4-1.6L10 2Z"/>
+                </svg>
+                <span class="mediator-label">Vyvolať mediátora</span>
+              </button>
+              <button
+                id="mediator-mode-toggle"
+                class="button button-mediator mediator-split-caret"
+                type="button"
+                aria-label="Zvoliť režim mediátora"
+                title="Zvoliť režim mediátora"
+                aria-expanded="false"
+                aria-controls="mediator-mode-popover"
+              >▾</button>
+              <div id="mediator-mode-popover" class="mediator-mode-popover" role="menu" aria-label="Režim mediátora" hidden>
+                <button class="mediator-mode-option is-active" type="button" role="menuitemradio" aria-checked="true" data-mode="auto">✨ Auto (odporúčané)</button>
+                <button class="mediator-mode-option" type="button" role="menuitemradio" aria-checked="false" data-mode="facilitate">🕊️ Facilitovať rozhovor</button>
+                <button class="mediator-mode-option" type="button" role="menuitemradio" aria-checked="false" data-mode="reframe">🔄 Preformulovať pohľady</button>
+                <button class="mediator-mode-option" type="button" role="menuitemradio" aria-checked="false" data-mode="needs">💛 Pomenovať potreby</button>
+                <button class="mediator-mode-option" type="button" role="menuitemradio" aria-checked="false" data-mode="reality_check">🧭 Reality Check</button>
+                <button class="mediator-mode-option" type="button" role="menuitemradio" aria-checked="false" data-mode="agreement">🤝 Navrhnúť dohodu</button>
+              </div>
+              <select id="mediator-mode-select" hidden aria-hidden="true" tabindex="-1">
+                <option value="auto" selected>Auto</option>
+                <option value="facilitate">Facilitovať</option>
+                <option value="reframe">Preformulovať</option>
+                <option value="needs">Potreby</option>
+                <option value="reality_check">Reality Check</option>
+                <option value="agreement">Dohoda</option>
+              </select>
+            </div>
             <button id="coach-button" class="button button-quiet" type="button"><span class="coach-label">Kouč</span></button>
           </div>
         </footer>

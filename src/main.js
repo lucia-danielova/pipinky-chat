@@ -381,6 +381,12 @@ let topicInfoOpen = false;
 let latestRoomNotice = '';
 let chatNoticeTimer;
 let sceneStageExpanded = false;
+let starterStripManualOpen = false;
+let blindRoundActive = false;
+let localPauseEndsAt = 0;
+let activeBannerTimer;
+let demoPartnerTyping = false;
+let typingPeers = [];
 
 function triggerHaptic(kind) {
   try {
@@ -1102,11 +1108,15 @@ function renderSceneStage() {
     compactTempDot.title = tempSignal.label;
   }
   const compactPhase = $('#scene-compact-phase');
-  if (compactPhase) compactPhase.textContent = bridge.phaseLabel;
+  if (compactPhase) {
+    const phaseName = bridge.phaseLabel.replace(/^\d+\.\s*/, '');
+    compactPhase.textContent = `${bridge.completedStones}/4 ${phaseName}`;
+  }
   document.querySelectorAll('[data-compact-pip]').forEach((pipEl) => {
     const step = Number(pipEl.dataset.compactPip) || 1;
     pipEl.classList.toggle('is-lit', step <= bridge.completedStones);
   });
+  syncActiveModeBanner();
 
   const nudgeBar = $('#mediator-nudge-bar');
   if (nudgeBar) {
@@ -1157,12 +1167,20 @@ function syncPresenceFromChannel() {
   const prevKey = joinedParticipants.join('\0');
   const prevJoinedCount = joinedParticipants.length;
   const memberSet = new Set();
+  const nextTypingPeers = [];
   if (typeof channel?.membersState === 'function') {
     for (const entry of channel.membersState() || []) {
       const name = String(entry?.participant_name || '').trim();
-      if (name) memberSet.add(name);
+      if (name) {
+        memberSet.add(name);
+        if (entry?.typing && name !== currentParticipant && !nextTypingPeers.includes(name)) {
+          nextTypingPeers.push(name);
+        }
+      }
     }
   }
+  typingPeers = nextTypingPeers;
+  syncTypingIndicator();
   if (currentParticipant) memberSet.add(currentParticipant);
   const nextJoined = [...memberSet];
   const changed = prevKey !== nextJoined.join('\0');
@@ -1185,6 +1203,89 @@ function syncPresenceFromChannel() {
   }
 }
 
+function syncTypingIndicator() {
+  const bar = $('#typing-indicator-bar');
+  const textEl = $('#typing-indicator-text');
+  if (!bar || !textEl) return;
+  if (!currentCase) {
+    bar.hidden = true;
+    return;
+  }
+  if (demoPartnerTyping) {
+    textEl.textContent = 'Peter práve píše…';
+    bar.hidden = false;
+    return;
+  }
+  if (typingPeers.length > 0) {
+    textEl.textContent = `${typingPeers.join(', ')} práve píše…`;
+    bar.hidden = false;
+    return;
+  }
+  bar.hidden = true;
+}
+
+function getSharedPauseEndsAt() {
+  const allMsgs = [...messages.values()];
+  const detected = detectActivePause(allMsgs, '');
+  if (!detected) return 0;
+  const latestSystem = allMsgs
+    .filter((m) => m && m.message_type === 'system')
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .reverse()
+    .find((m) => detectActivePause([m], ''));
+  const createdMs = Date.parse(latestSystem?.created_at || '');
+  if (!Number.isFinite(createdMs)) return 0;
+  const endsAt = createdMs + detected.minutes * 60_000;
+  return endsAt > Date.now() ? endsAt : 0;
+}
+
+function syncActiveModeBanner() {
+  const banner = $('#active-mode-banner');
+  const blindChip = $('#active-blind-chip');
+  const pauseChip = $('#active-pause-chip');
+  const pauseLabel = $('#active-pause-label');
+  if (!banner) return;
+  clearTimeout(activeBannerTimer);
+  activeBannerTimer = undefined;
+  if (!currentCase) {
+    banner.hidden = true;
+    return;
+  }
+  const sharedEndsAt = getSharedPauseEndsAt();
+  const effectivePauseEndsAt = Math.max(localPauseEndsAt || 0, sharedEndsAt);
+  const remainingSec = effectivePauseEndsAt > Date.now()
+    ? Math.max(0, Math.ceil((effectivePauseEndsAt - Date.now()) / 1000))
+    : 0;
+  if (blindChip) blindChip.hidden = !blindRoundActive;
+  if (pauseChip) pauseChip.hidden = remainingSec <= 0;
+  if (pauseLabel && remainingSec > 0) {
+    const mins = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+    const secs = String(remainingSec % 60).padStart(2, '0');
+    pauseLabel.textContent = `⏸️ Pauza · ${mins}:${secs}`;
+  }
+  banner.hidden = !blindRoundActive && remainingSec <= 0;
+  if (remainingSec > 0) {
+    activeBannerTimer = setTimeout(syncActiveModeBanner, 1000);
+  } else if (localPauseEndsAt && Date.now() >= localPauseEndsAt) {
+    localPauseEndsAt = 0;
+  }
+}
+
+function setMemoryTab(tab) {
+  const isOverview = tab === 'overview';
+  const overviewTab = $('#memory-tab-overview');
+  const agreementsTab = $('#memory-tab-agreements');
+  const overviewPane = $('#memory-overview-pane');
+  const agreementsPane = $('#memory-agreements-pane');
+  if (!overviewTab || !agreementsTab || !overviewPane || !agreementsPane) return;
+  overviewTab.classList.toggle('is-active', isOverview);
+  overviewTab.setAttribute('aria-selected', String(isOverview));
+  agreementsTab.classList.toggle('is-active', !isOverview);
+  agreementsTab.setAttribute('aria-selected', String(!isOverview));
+  overviewPane.hidden = !isOverview;
+  agreementsPane.hidden = isOverview;
+}
+
 function renderMemoryPanel() {
   if (!currentCase) return;
   const memory =
@@ -1194,6 +1295,7 @@ function renderMemoryPanel() {
 
   const fillList = (selector, items, emptyText) => {
     const el = $(selector);
+    if (!el) return;
     el.replaceChildren();
     if (!items.length) {
       const li = document.createElement('li');
@@ -1203,24 +1305,24 @@ function renderMemoryPanel() {
       return;
     }
     for (const text of items) {
-    const li = document.createElement('li');
-    li.className = 'memory-list-item';
-    const span = document.createElement('span');
-    span.textContent = text;
-    const disputeBtn = document.createElement('button');
-    disputeBtn.type = 'button';
-    disputeBtn.className = 'memory-dispute-btn';
-    disputeBtn.textContent = 'Toto nesedí';
-    disputeBtn.addEventListener('click', () => {
-      const shortText = text.length > 56 ? `${text.slice(0, 53)}…` : text;
-      closeMemoryPanel();
-      messageInput.value = `Upresnenie („${shortText}“): z môjho pohľadu je to takto — `;
-      autoSizeMessageInput();
-      updateToneCompass();
-      messageInput.focus();
-    });
-    li.append(span, disputeBtn);
-    el.append(li);
+      const li = document.createElement('li');
+      li.className = 'memory-list-item';
+      const span = document.createElement('span');
+      span.textContent = text;
+      const disputeBtn = document.createElement('button');
+      disputeBtn.type = 'button';
+      disputeBtn.className = 'memory-dispute-btn';
+      disputeBtn.textContent = 'Toto nesedí';
+      disputeBtn.addEventListener('click', () => {
+        const shortText = text.length > 56 ? `${text.slice(0, 53)}…` : text;
+        closeMemoryPanel();
+        messageInput.value = `Upresnenie („${shortText}“): z môjho pohľadu je to takto — `;
+        autoSizeMessageInput();
+        updateToneCompass();
+        messageInput.focus();
+      });
+      li.append(span, disputeBtn);
+      el.append(li);
     }
   };
 
@@ -1239,17 +1341,48 @@ function renderMemoryPanel() {
     'Žiadne otvorené otázky.',
   );
 
-  const agreementLabels = {
-    pending: 'Čaká na potvrdenie',
-    accepted: 'Prijatá',
-    rejected: 'Odmietnutá',
+  const allAgreements = [...agreements.values()];
+  const countBadge = $('#memory-agreements-count');
+  if (countBadge) countBadge.textContent = String(allAgreements.length);
+
+  const activeList = $('#memory-active-agreements');
+  const acceptedList = $('#memory-accepted-agreements');
+  const renderAgreementCards = (el, items, emptyText) => {
+    if (!el) return;
+    el.replaceChildren();
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.className = 'memory-empty';
+      li.textContent = emptyText;
+      el.append(li);
+      return;
+    }
+    const statusMap = {
+      pending: 'Čaká na hlasovanie',
+      accepted: '✓ Schválená všetkými',
+      rejected: 'Odmietnutá',
+    };
+    for (const ag of items) {
+      const li = document.createElement('li');
+      li.className = `memory-agreement-item${ag.status === 'accepted' ? ' is-accepted' : ''}`;
+      const statusStrong = document.createElement('strong');
+      statusStrong.textContent = statusMap[ag.status] || ag.status;
+      const bodySpan = document.createElement('span');
+      bodySpan.textContent = ag.proposal_text || 'Návrh dohody';
+      li.append(statusStrong, bodySpan);
+      el.append(li);
+    }
   };
-  const agreementItems = [...agreements.values()].map((ag, idx) => {
-    const firstLine = (ag.proposal_text || '').split(/\r?\n/)[0]?.trim() || 'Návrh dohody';
-    const preview = firstLine.length > 65 ? `${firstLine.slice(0, 62)}…` : firstLine;
-    return `Dohoda ${idx + 1} (${agreementLabels[ag.status] || ag.status}): ${preview}`;
-  });
-  fillList('#memory-agreements', agreementItems, 'Zatiaľ nebola navrhnutá žiadna dohoda.');
+  renderAgreementCards(
+    activeList,
+    allAgreements.filter((ag) => ag.status === 'pending'),
+    'Žiadne aktívne návrhy na hlasovanie.',
+  );
+  renderAgreementCards(
+    acceptedList,
+    allAgreements.filter((ag) => ag.status !== 'pending'),
+    'Zatiaľ bez uzavretých dohôd.',
+  );
 }
 
 function renderCase(data) {
@@ -1324,6 +1457,8 @@ function updateCooldownUI() {
     medBtn.disabled = false;
     medLabel.textContent = 'Vyvolať mediátora';
   }
+  const modeToggle = $('#mediator-mode-toggle');
+  if (modeToggle) modeToggle.disabled = medBtn.disabled;
 
   const coachBtn = $('#coach-button');
   const coachLabel = coachBtn.querySelector('.coach-label');
@@ -1385,17 +1520,18 @@ function createSafetyCard() {
 function addAgreementControls(article, agreementId) {
   const agreement = agreements.get(agreementId);
   const status = document.createElement('p');
-  status.className = 'agreement-status';
+  status.className = 'agreement-status-pill';
   if (!agreement) {
     status.textContent = 'Načítava sa stav dohody…';
     article.append(status);
     return;
   }
   const labels = {
-    pending: 'Čaká na potvrdenie všetkých účastníkov',
-    accepted: 'Dohoda je prijatá',
+    pending: 'Čaká na hlasovanie všetkých účastníkov',
+    accepted: '✓ Dohoda je prijatá',
     rejected: 'Dohoda bola odmietnutá',
   };
+  status.dataset.status = agreement.status || 'pending';
   status.textContent = labels[agreement.status] || agreement.status;
   article.append(status);
 
@@ -1461,7 +1597,7 @@ function addAgreementControls(article, agreementId) {
   const totalCount = Math.max(acceptedCount, participants.length, 2);
   for (const [label, accept] of [
     [`✓ Súhlasím (${acceptedCount}/${totalCount})`, true],
-    ['Odmietnuť', false],
+    ['✕ Zamietnuť', false],
   ]) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1504,12 +1640,15 @@ function addAgreementControls(article, agreementId) {
   }
   const suggest = document.createElement('button');
   suggest.type = 'button';
-  suggest.className = 'button button-quiet';
-  suggest.textContent = 'Upraviť návrh';
+  suggest.className = 'button button-outline';
+  suggest.textContent = '✎ Upraviť';
   suggest.addEventListener('click', () => {
-    if (!messageInput.value.trim()) messageInput.value = 'Navrhujem upraviť dohodu: ';
-    showNotice('Napíšte a odošlite svoju navrhovanú úpravu do rozhovoru.');
-    messageInput.focus();
+    if (!currentCase) return;
+    clearMessage($('#agreement-error'));
+    const proposalInput = $('#agreement-proposal-input');
+    if (proposalInput) proposalInput.value = agreement.proposal_text || '';
+    agreementDialog.showModal();
+    proposalInput?.focus();
   });
   controls.insertBefore(suggest, controls.lastElementChild);
   article.append(controls);
@@ -1714,13 +1853,13 @@ function renderMessage(message, targetReactions = []) {
       : null;
   const structured =
     !voiceData && !attachmentData && data && typeof data === 'object' && !Array.isArray(data);
-  const isMediatorCard =
-    message.is_mediator || message.message_type === 'mediator' || message.message_type === 'agreement' || structured;
   const isAiMediator = message.is_mediator || message.message_type === 'mediator' || structured;
+  const isAgreementOnly = !isAiMediator && (message.message_type === 'agreement' || Boolean(message.agreement_id));
+  const isMediatorCard = isAiMediator || isAgreementOnly;
   const isOwn = message.sender_id === currentUser?.id && !isMediatorCard;
 
   const row = document.createElement('div');
-  row.className = `message-row${isOwn ? ' is-own' : ''}${isMediatorCard ? ' is-mediator' : ''}`;
+  row.className = `message-row${isOwn ? ' is-own' : ''}${isAiMediator ? ' is-mediator' : ''}${isAgreementOnly ? ' is-agreement' : ''}`;
 
   const sticker = !isMediatorCard ? parseStickerMessage(message.message) : null;
   if (sticker) {
@@ -1751,13 +1890,13 @@ function renderMessage(message, targetReactions = []) {
   }
 
   const article = document.createElement('article');
-  article.className = `message${isOwn ? ' message-own' : ''}${isMediatorCard ? ' message-mediator mediator-card' : ''}`;
+  article.className = `message${isOwn ? ' message-own' : ''}${isAiMediator ? ' message-mediator mediator-card' : ''}${isAgreementOnly ? ' message-agreement-card' : ''}`;
 
   const meta = document.createElement('div');
   meta.className = 'message-meta';
   const sender = document.createElement('strong');
-  sender.className = isAiMediator ? 'mediator-badge' : '';
-  sender.textContent = isAiMediator ? 'AI Mediátor' : message.sender_name;
+  sender.className = isAiMediator ? 'mediator-badge' : isAgreementOnly ? 'agreement-badge' : '';
+  sender.textContent = isAiMediator ? 'AI Mediátor' : isAgreementOnly ? '🤝 Návrh dohody' : message.sender_name;
   const time = document.createElement('time');
   time.className = 'message-time';
   time.dateTime = message.created_at;
@@ -2127,8 +2266,27 @@ async function openCase(caseId, user) {
   shareBarPinnedOpen = false;
   manualChatMood = null;
   latestRoomNotice = '';
+  starterStripManualOpen = false;
+  blindRoundActive = false;
+  localPauseEndsAt = 0;
+  demoPartnerTyping = false;
+  typingPeers = [];
   setTopicInfoOpen(false);
   setSceneStageExpanded(false);
+  setMediatorModePopoverOpen(false);
+  setMemoryTab('overview');
+  syncTypingIndicator();
+  syncActiveModeBanner();
+  if (!isDemoMode && typeof supabase.getBlindSyncState === 'function') {
+    void supabase
+      .getBlindSyncState({ caseId })
+      .then((state) => {
+        if (version !== caseVersion) return;
+        blindRoundActive = state?.status === 'open';
+        syncActiveModeBanner();
+      })
+      .catch(() => {});
+  }
   const infoDot = $('#room-info-dot');
   if (infoDot) infoDot.hidden = true;
   syncInlineShareBar();
@@ -2323,6 +2481,8 @@ function closeMemoryPanel() {
 function closeTimeout() {
   clearInterval(timeoutTimer);
   timeoutTimer = undefined;
+  localPauseEndsAt = 0;
+  syncActiveModeBanner();
   timeoutOverlay.hidden = true;
   chatView.inert = false;
   $('#timeout-button').focus();
@@ -2339,6 +2499,8 @@ function startTimeoutCountdown(minutes) {
   }
   clearInterval(timeoutTimer);
   const endsAt = Date.now() + minutes * 60_000;
+  localPauseEndsAt = endsAt;
+  syncActiveModeBanner();
   const update = () => {
     const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
     $('#timeout-countdown').textContent = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
@@ -2368,8 +2530,18 @@ async function closeCase() {
   shareBarPinnedOpen = false;
   manualChatMood = null;
   latestRoomNotice = '';
+  starterStripManualOpen = false;
+  blindRoundActive = false;
+  localPauseEndsAt = 0;
+  demoPartnerTyping = false;
+  typingPeers = [];
+  clearTimeout(activeBannerTimer);
+  activeBannerTimer = undefined;
   setTopicInfoOpen(false);
   setSceneStageExpanded(false);
+  setMediatorModePopoverOpen(false);
+  syncTypingIndicator();
+  syncActiveModeBanner();
   const infoDot = $('#room-info-dot');
   if (infoDot) infoDot.hidden = true;
   chatView.dataset.mood = 'default';
@@ -2378,7 +2550,7 @@ async function closeCase() {
   copyLabelResetTimer = undefined;
   inlineCopyResetTimer = undefined;
   const inviteLabel = $('#copy-invite-button .invite-label');
-  if (inviteLabel) inviteLabel.textContent = 'Pozvať';
+  if (inviteLabel) inviteLabel.textContent = 'Pozvať odkazom';
   const inlineBar = $('#inline-share-bar');
   if (inlineBar) inlineBar.hidden = true;
   for (const dialog of [inviteDialog, agreementDialog, exportDialog, deleteDialog, analyzeDialog, blindSyncDialog, imagePreviewDialog]) {
@@ -2443,9 +2615,20 @@ function startDemoMode() {
   if (demoBanner) demoBanner.hidden = false;
   loginView.hidden = true;
   chatView.hidden = false;
+  starterStripManualOpen = false;
+  blindRoundActive = false;
+  localPauseEndsAt = 0;
+  demoPartnerTyping = false;
+  typingPeers = [];
+  setTopicInfoOpen(false);
+  setSceneStageExpanded(false);
+  setMediatorModePopoverOpen(false);
+  setMemoryTab('overview');
   renderCase(demo.caseData);
   renderMessages();
-  showNotice('Vyskúšaj napísať ostrú správu, kliknúť na ✨ Zjemniť tón alebo Zavolať mediátora.');
+  syncTypingIndicator();
+  syncActiveModeBanner();
+  showNotice('Vyskúšaj napísať ostrú správu, kliknúť na ✨ Zjemniť tón alebo Vyvolať mediátora.');
   messageInput.focus();
 }
 
@@ -3589,7 +3772,7 @@ async function mediate(userQuestion = '') {
         msgSpan.textContent = `${error?.message || 'Mediátor si nestihol načítať odpoveď. Tvoje správy ostali uložené.'} `;
         const retryBtn = document.createElement('button');
         retryBtn.type = 'button';
-        retryBtn.className = 'button button-quiet button-sm';
+        retryBtn.className = 'button button-quiet button-sm error-retry-btn';
         retryBtn.textContent = 'Skúsiť znova';
         retryBtn.addEventListener('click', () => {
           clearMessage(chatError);
@@ -3602,12 +3785,49 @@ async function mediate(userQuestion = '') {
   } finally {
     removeMediatorThinkingCard();
     mediateInFlight = false;
+    modeSelect.value = 'auto';
+    syncModeBarUI();
     updateCooldownUI();
   }
 }
 
+function setMediatorModePopoverOpen(open) {
+  const popover = $('#mediator-mode-popover');
+  const toggle = $('#mediator-mode-toggle');
+  if (!popover || !toggle) return;
+  const isOpen = Boolean(open);
+  popover.hidden = !isOpen;
+  toggle.setAttribute('aria-expanded', String(isOpen));
+}
+
 $('#mediate-button').addEventListener('click', () => {
+  setMediatorModePopoverOpen(false);
+  modeSelect.value = 'auto';
+  syncModeBarUI();
   void mediate();
+});
+
+$('#mediator-mode-toggle')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const popover = $('#mediator-mode-popover');
+  setMediatorModePopoverOpen(Boolean(popover?.hidden));
+});
+
+document.querySelectorAll('.mediator-mode-option[data-mode]').forEach((option) => {
+  option.addEventListener('click', () => {
+    const mode = option.dataset.mode || 'auto';
+    modeSelect.value = mode;
+    syncModeBarUI();
+    setMediatorModePopoverOpen(false);
+    void mediate();
+  });
+});
+
+document.addEventListener('click', (event) => {
+  const popover = $('#mediator-mode-popover');
+  if (popover && !popover.hidden && !event.target.closest('.mediator-split-group')) {
+    setMediatorModePopoverOpen(false);
+  }
 });
 
 $('#neutrality-check-button').addEventListener('click', () => {
@@ -3750,12 +3970,21 @@ function updateCharCounter() {
 
 function updateEmptyStarterStrip() {
   const strip = $('#empty-starter-strip');
+  const toggle = $('#starter-toggle-button');
   if (!strip) return;
+  if (!currentCase) {
+    starterStripManualOpen = false;
+    strip.hidden = true;
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    return;
+  }
   const empty = !messageInput.value.trim();
   const hasChatMessages = [...messages.values()].some(
     (msg) => msg.message_type === 'chat' || msg.message_type === 'mediator',
   );
-  strip.hidden = !empty || !currentCase || hasChatMessages;
+  const shouldShow = starterStripManualOpen || (empty && !hasChatMessages);
+  strip.hidden = !shouldShow;
+  if (toggle) toggle.setAttribute('aria-expanded', String(shouldShow));
 }
 
 function isIosSafari() {
@@ -3830,6 +4059,19 @@ $('#menu-toggle-scene')?.addEventListener('click', () => {
   setSceneStageExpanded(!sceneStageExpanded);
 });
 
+$('#starter-toggle-button')?.addEventListener('click', () => {
+  const strip = $('#empty-starter-strip');
+  if (!strip || !currentCase) return;
+  if (!strip.hidden) {
+    starterStripManualOpen = false;
+    strip.hidden = true;
+    $('#starter-toggle-button')?.setAttribute('aria-expanded', 'false');
+  } else {
+    starterStripManualOpen = true;
+    updateEmptyStarterStrip();
+  }
+});
+
 const emptyStarterStrip = $('#empty-starter-strip');
 if (emptyStarterStrip) {
   emptyStarterStrip.querySelectorAll('.empty-starter-chip').forEach((btn, idx) => {
@@ -3838,6 +4080,7 @@ if (emptyStarterStrip) {
     btn.addEventListener('click', () => {
       const prefix = btn.dataset.prefix || '';
       if (!prefix) return;
+      starterStripManualOpen = false;
       messageInput.value = prefix;
       autoSizeMessageInput();
       updateToneCompass();
@@ -3929,7 +4172,11 @@ $('#message-form').addEventListener('submit', async (event) => {
       await mediate(userQuestion);
       return;
     }
+    demoPartnerTyping = true;
+    syncTypingIndicator();
     setTimeout(() => {
+      demoPartnerTyping = false;
+      syncTypingIndicator();
       if (!isDemoMode || version !== caseVersion || !currentCase) return;
       const replyId = ++demoNextMessageId;
       messages.set(String(replyId), {
@@ -4293,8 +4540,12 @@ function updateToneCompass() {
   const compassUndo = $('#compass-undo-btn');
 
   if (softenBtn) {
-    softenBtn.hidden = !tone && !softenInFlight;
+    softenBtn.hidden = false;
     softenBtn.disabled = Boolean(softenInFlight);
+    softenBtn.classList.toggle(
+      'is-highlighted',
+      Boolean(tone && (tone.level === 'sharp' || tone.level === 'defensive' || tone.isLong)),
+    );
   }
   if (!compassBar) return;
   if (!tone) {
@@ -4370,6 +4621,11 @@ async function runInlineDraftTransform(instructionPrefix = '') {
 }
 
 $('#soften-tone-button')?.addEventListener('click', () => {
+  if (!messageInput.value.trim()) {
+    messageInput.focus();
+    showNotice('Napíš najprv správu do poľa — jedným klikom potom zjemním jej tón.');
+    return;
+  }
   void runInlineDraftTransform();
 });
 $('#compass-soften-btn')?.addEventListener('click', () => {
@@ -4409,6 +4665,9 @@ messageInput.addEventListener('input', () => {
   updateEmptyStarterStrip();
   if (!isDemoMode && currentCase?.id) {
     saveLocalDraft(window.localStorage, currentCase.id, messageInput.value);
+    if (messageInput.value.trim()) {
+      void channel?.sendTypingPulse?.();
+    }
   }
 });
 
@@ -4814,6 +5073,11 @@ function syncModeBarUI() {
     chip.classList.toggle('is-active', active);
     chip.setAttribute('aria-pressed', String(active));
   });
+  document.querySelectorAll('.mediator-mode-option[data-mode]').forEach((option) => {
+    const active = option.dataset.mode === selected;
+    option.classList.toggle('is-active', active);
+    option.setAttribute('aria-checked', String(active));
+  });
 }
 
 modeSelect.addEventListener('change', syncModeBarUI);
@@ -4991,7 +5255,7 @@ $('#mode-bar-coach-button')?.addEventListener('click', () => {
 
 $('#crisis-card-button')?.addEventListener('click', () => {
   headerMoreToggle.setAttribute('aria-expanded', 'false');
-  openCoachDrawer({ tab: 'consult' });
+  showInlineCrisisBanner();
 });
 
 $('#scene-mediator-node')?.addEventListener('click', () => {
@@ -5128,9 +5392,20 @@ memoryButton.addEventListener('click', () => {
   if (opening) renderMemoryPanel();
 });
 $('#memory-close').addEventListener('click', closeMemoryPanel);
+$('#memory-tab-overview')?.addEventListener('click', () => setMemoryTab('overview'));
+$('#memory-tab-agreements')?.addEventListener('click', () => setMemoryTab('agreements'));
+$('#memory-new-agreement-btn')?.addEventListener('click', () => {
+  closeMemoryPanel();
+  $('#propose-agreement-button')?.click();
+});
+$('#memory-export-png-btn')?.addEventListener('click', () => {
+  closeMemoryPanel();
+  void downloadAgreementPng().catch((err) => showError(chatError, err));
+});
 
 /* Custom Agreement Proposal */
 $('#propose-agreement-button').addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   closeAttachMenu();
   if (!currentCase) return;
   $('#agreement-form').reset();
@@ -5523,6 +5798,27 @@ document.querySelectorAll('#mood-switcher .mood-button').forEach((button) => {
     manualChatMood = choice;
     applyChatMood(choice);
   });
+});
+
+$('#copy-code-icon-btn')?.addEventListener('click', async () => {
+  if (!currentCase?.case_code) return;
+  const copied = await writeClipboardText(currentCase.case_code);
+  const btn = $('#copy-code-icon-btn');
+  if (copied) {
+    if (btn) {
+      btn.dataset.copied = 'true';
+      setTimeout(() => {
+        if (btn) delete btn.dataset.copied;
+      }, 1600);
+    }
+    showNotice(`Kód miestnosti ${currentCase.case_code} bol skopírovaný.`);
+  } else {
+    showNotice(`Kód miestnosti: ${currentCase.case_code}`);
+  }
+});
+
+$('#active-blind-open')?.addEventListener('click', () => {
+  $('#blind-sync-button')?.click();
 });
 
 $('#invite-link-input').addEventListener('click', (event) => {
@@ -6175,12 +6471,16 @@ $('#blind-sync-button')?.addEventListener('click', async () => {
   if (!isDemoMode && typeof supabase.getBlindSyncState === 'function') {
     try {
       const state = await supabase.getBlindSyncState({ caseId: currentCase.id });
-      if (state?.status === 'open' && statusEl) {
-        if (state.topic && topicInput) topicInput.value = state.topic;
-        statusEl.textContent = state.selfSubmitted
-          ? 'Tvoj pohľad je už odoslaný — čaká sa na druhú stranu.'
-          : 'Druhá strana už odoslala svoj pohľad naslepo. Pridaj teraz svoj, aby sa odhalila spoločná karta.';
-        statusEl.hidden = false;
+      if (state?.status === 'open') {
+        blindRoundActive = true;
+        syncActiveModeBanner();
+        if (statusEl) {
+          if (state.topic && topicInput) topicInput.value = state.topic;
+          statusEl.textContent = state.selfSubmitted
+            ? 'Tvoj pohľad je už odoslaný — čaká sa na druhú stranu.'
+            : 'Druhá strana už odoslala svoj pohľad naslepo. Pridaj teraz svoj, aby sa odhalila spoločná karta.';
+          statusEl.hidden = false;
+        }
       }
     } catch {
       // Non-fatal state check.
@@ -6249,6 +6549,8 @@ $('#blind-sync-form')?.addEventListener('submit', async (event) => {
       text,
     });
     if (!res.revealed) {
+      blindRoundActive = true;
+      syncActiveModeBanner();
       if (statusEl) {
         statusEl.textContent = '🔒 Tvoj pohľad je bezpečne uložený naslepo. Zobrazí sa spoločne, hneď ako odošle svoj pohľad aj druhá strana.';
         statusEl.hidden = false;
@@ -6258,6 +6560,8 @@ $('#blind-sync-form')?.addEventListener('submit', async (event) => {
       return;
     }
 
+    blindRoundActive = false;
+    syncActiveModeBanner();
     renderBlindSynthesisCard(res.synthesis, res.topic || topic);
     if (statusEl) {
       statusEl.textContent = '✓ Obe strany odoslali pohľad — spoločná karta porozumenia je pripravená.';
@@ -6300,6 +6604,11 @@ function closeTopChatLayer() {
   }
   if (!coachDrawer.hidden) {
     closeCoach();
+    return true;
+  }
+  const modePopover = $('#mediator-mode-popover');
+  if (modePopover && !modePopover.hidden) {
+    setMediatorModePopoverOpen(false);
     return true;
   }
   if (headerMoreToggle.getAttribute('aria-expanded') === 'true') {

@@ -1316,7 +1316,21 @@ export function createFirebaseClient() {
     const unsubscribers = [];
     let currentPeers = {};
     let currentMembers = [];
+    const peerTypingMap = new Map();
+    let initialMembersLoaded = false;
+    let lastPulseSentAt = 0;
     let active = true;
+
+    function clearPeerTyping(uid) {
+      if (!uid || !peerTypingMap.has(uid)) return false;
+      clearTimeout(peerTypingMap.get(uid));
+      peerTypingMap.delete(uid);
+      currentMembers = currentMembers.map((m) => (m.uid === uid ? { ...m, typing: false } : m));
+      if (Array.isArray(currentPeers[uid])) {
+        currentPeers[uid] = currentPeers[uid].map((p) => ({ ...p, typing: false }));
+      }
+      return true;
+    }
 
     function dispatch(table, eventType, newRow, oldRow = null) {
       for (const { config, callback } of dbHandlers) {
@@ -1347,6 +1361,21 @@ export function createFirebaseClient() {
           }
         }
         return 'ok';
+      },
+      async sendTypingPulse() {
+        const uid = auth.currentUser?.uid;
+        if (!uid || !caseId || !active) return;
+        const now = Date.now();
+        if (now - lastPulseSentAt < 3500) return;
+        lastPulseSentAt = now;
+        try {
+          await updateDoc(doc(db, 'cases', caseId, 'members', uid), {
+            online: true,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-fatal typing presence pulse.
+        }
       },
       presenceState() {
         return currentPeers;
@@ -1393,6 +1422,9 @@ export function createFirebaseClient() {
               if (!active) return;
               snapshot.docChanges().forEach((change) => {
                 const mapped = mapMessageDoc(change.doc.data());
+                if (change.type === 'added' && mapped.sender_id && clearPeerTyping(mapped.sender_id)) {
+                  presenceHandlers.forEach((cb) => cb());
+                }
                 void decryptMappedMessage(mapped).then((decrypted) => {
                   if (!active) return;
                   if (change.type === 'added') dispatch('chat_messages', 'INSERT', decrypted);
@@ -1435,10 +1467,32 @@ export function createFirebaseClient() {
             query(collection(db, 'cases', caseId, 'members'), limit(20)),
             (snapshot) => {
               if (!active) return;
+              const myUid = auth.currentUser?.uid;
+              if (initialMembersLoaded) {
+                for (const change of snapshot.docChanges()) {
+                  if (change.type === 'modified' && change.doc.id !== myUid) {
+                    const changedData = change.doc.data();
+                    if (changedData?.online === true) {
+                      const peerUid = change.doc.id;
+                      if (peerTypingMap.has(peerUid)) clearTimeout(peerTypingMap.get(peerUid));
+                      const timer = setTimeout(() => {
+                        if (active && clearPeerTyping(peerUid)) {
+                          presenceHandlers.forEach((cb) => cb());
+                        }
+                      }, 5000);
+                      peerTypingMap.set(peerUid, timer);
+                    } else if (changedData?.online === false) {
+                      clearPeerTyping(change.doc.id);
+                    }
+                  }
+                }
+              }
+              initialMembersLoaded = true;
               const peers = {};
               const membersList = [];
               snapshot.docs.forEach((d) => {
                 const data = d.data();
+                const isTyping = Boolean(data.online) && peerTypingMap.has(d.id);
                 if (data.participantName) {
                   const display = getMemberAlias(caseId, d.id) || data.participantName;
                   membersList.push({
@@ -1446,11 +1500,12 @@ export function createFirebaseClient() {
                     slot_name: data.participantName,
                     participant_name: display,
                     online: Boolean(data.online),
+                    typing: isTyping,
                   });
                 }
                 if (data.online) {
                   const display = getMemberAlias(caseId, d.id) || data.participantName;
-                  peers[d.id] = [{ participant_name: display }];
+                  peers[d.id] = [{ participant_name: display, typing: isTyping }];
                 }
               });
               currentPeers = peers;
@@ -1473,6 +1528,8 @@ export function createFirebaseClient() {
       },
       async _cleanup() {
         active = false;
+        for (const timer of peerTypingMap.values()) clearTimeout(timer);
+        peerTypingMap.clear();
         while (unsubscribers.length) {
           const unsub = unsubscribers.pop();
           try {

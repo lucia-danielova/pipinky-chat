@@ -622,6 +622,92 @@ html[data-theme='dark'] .topic-anchor-notice {
   color: #a7f3d0;
 }
 
+html[data-theme='dark'] .mediator-mode-popover,
+html[data-theme='dark'] .memory-tabs,
+html[data-theme='dark'] .memory-agreement-item,
+html[data-theme='dark'] .typing-indicator-bar,
+html[data-theme='dark'] .active-mode-banner,
+html[data-theme='dark'] .code-copy-group {
+  background: #1c2231;
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+}
+
+html[data-theme='dark'] .mediator-mode-option,
+html[data-theme='dark'] .composer-soften-btn,
+html[data-theme='dark'] .composer-starter-btn {
+  background: #232a3b;
+  border-color: var(--border);
+  color: var(--text-strong);
+}
+
+html[data-theme='dark'] .mediator-mode-option:hover,
+html[data-theme='dark'] .composer-soften-btn.is-highlighted {
+  background: rgba(123, 97, 255, 0.24);
+  border-color: var(--lavender-border);
+}
+
+html[data-theme='dark'] .memory-tab.is-active {
+  background: #283147;
+  color: #ffffff;
+}
+
+html[data-theme='dark'] .memory-tab-count {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .active-mode-chip.is-blind {
+  background: rgba(99, 102, 241, 0.24);
+  color: #c7d2fe;
+}
+
+html[data-theme='dark'] .active-mode-chip.is-pause {
+  background: rgba(42, 167, 155, 0.22);
+  color: #a5f3e2;
+}
+
+html[data-theme='dark'] .active-mode-chip-btn {
+  background: #141822;
+  color: #c7d2fe;
+  border-color: rgba(165, 180, 252, 0.4);
+}
+
+html[data-theme='dark'] .message-agreement-card {
+  background: linear-gradient(155deg, #132922, #17232c);
+  border-color: rgba(47, 196, 164, 0.35);
+  color: #e8f5f0;
+}
+
+html[data-theme='dark'] .agreement-badge {
+  color: #86efac;
+}
+
+html[data-theme='dark'] .agreement-status-pill[data-status='pending'] {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+html[data-theme='dark'] .agreement-status-pill[data-status='accepted'] {
+  background: rgba(34, 197, 94, 0.24);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .agreement-status-pill[data-status='rejected'] {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+html[data-theme='dark'] .copy-code-icon-btn {
+  color: var(--text-strong);
+}
+
+html[data-theme='dark'] .error-message {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #fcd34d;
+}
+
 html[data-theme='dark'] .menu-select-row select {
   background: #141822;
   border-color: var(--border-strong);
