@@ -377,6 +377,10 @@ let mediatorThinkingRow = null;
 let mediatorThinkingTimer;
 const soundDebouncer = createSoundDebouncer();
 const pwaDismissedKey = 'pipinky-pwa-dismissed-v1';
+let topicInfoOpen = false;
+let latestRoomNotice = '';
+let chatNoticeTimer;
+let sceneStageExpanded = false;
 
 function triggerHaptic(kind) {
   try {
@@ -451,14 +455,37 @@ function showError(element, error) {
 }
 
 function clearMessage(element) {
+  if (element === chatNotice) {
+    clearTimeout(chatNoticeTimer);
+    chatNoticeTimer = undefined;
+  }
   element.hidden = true;
   element.textContent = '';
 }
 
 function showNotice(text) {
-  chatNotice.textContent = text;
-  chatNotice.hidden = false;
+  const cleanText = String(text || '').trim();
+  latestRoomNotice = cleanText;
+  const topicNoticeEl = $('#topic-anchor-notice');
+  if (topicNoticeEl) {
+    topicNoticeEl.textContent = cleanText;
+    topicNoticeEl.hidden = !cleanText;
+  }
+  const infoDot = $('#room-info-dot');
+  if (infoDot && cleanText && !topicInfoOpen) {
+    infoDot.hidden = false;
+  }
+  chatNotice.textContent = cleanText;
+  chatNotice.hidden = !cleanText;
+  clearTimeout(chatNoticeTimer);
+  if (cleanText) {
+    chatNoticeTimer = setTimeout(() => {
+      clearMessage(chatNotice);
+    }, 4500);
+  }
 }
+
+chatNotice?.addEventListener('click', () => clearMessage(chatNotice));
 
 function generateRoomPassword() {
   const bytes = new Uint32Array(2);
@@ -850,9 +877,35 @@ function syncHeaderSoundButton() {
   const btn = $('#header-sound-toggle');
   if (!btn) return;
   const enabled = loadProfile(currentUser?.id).soundEnabled !== false;
-  btn.textContent = enabled ? '🔊' : '🔇';
+  btn.textContent = enabled ? '🔊 Zvuky správ: Zap' : '🔇 Zvuky správ: Vyp';
   btn.setAttribute('aria-pressed', String(enabled));
   btn.title = enabled ? 'Zvuky správ: Zapnuté (klikni pre stíšenie)' : 'Zvuky správ: Stíšené';
+}
+
+function setTopicInfoOpen(open) {
+  topicInfoOpen = Boolean(open) && Boolean(currentCase);
+  const bar = $('#topic-anchor-bar');
+  const toggleBtn = $('#room-info-toggle');
+  const infoDot = $('#room-info-dot');
+  if (bar) bar.hidden = !topicInfoOpen;
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(topicInfoOpen));
+  if (topicInfoOpen && infoDot) infoDot.hidden = true;
+}
+
+function setSceneStageExpanded(expanded) {
+  sceneStageExpanded = Boolean(expanded);
+  const stage = $('#mediation-scene-stage');
+  const toggleBtn = $('#scene-compact-toggle');
+  const menuBtn = $('#menu-toggle-scene');
+  if (stage) stage.hidden = !sceneStageExpanded;
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', String(sceneStageExpanded));
+    toggleBtn.textContent = sceneStageExpanded ? 'Skryť ▴' : 'Kruh ▾';
+  }
+  if (menuBtn) {
+    menuBtn.setAttribute('aria-expanded', String(sceneStageExpanded));
+    menuBtn.textContent = sceneStageExpanded ? '🌉 Kruh porozumenia: Skryť' : '🌉 Kruh porozumenia: Zobraziť';
+  }
 }
 
 function setReplyQuote(senderName, snippet) {
@@ -882,6 +935,7 @@ function updateTopicAnchorBar(data = currentCase) {
   const bar = $('#topic-anchor-bar');
   const textEl = $('#topic-anchor-text');
   const membersEl = $('#topic-anchor-members');
+  const noticeEl = $('#topic-anchor-notice');
   if (!bar || !textEl) return;
   if (!data) {
     bar.hidden = true;
@@ -895,7 +949,11 @@ function updateTopicAnchorBar(data = currentCase) {
     ).length;
     membersEl.textContent = `${onlineCount}/${Math.max(getActiveParticipants().length, 1)} online`;
   }
-  bar.hidden = false;
+  if (noticeEl) {
+    noticeEl.textContent = latestRoomNotice;
+    noticeEl.hidden = !latestRoomNotice;
+  }
+  bar.hidden = !topicInfoOpen;
 }
 
 function renderPresence() {
@@ -1031,6 +1089,24 @@ function renderSceneStage() {
   });
   const phaseLabelEl = $('#scene-bridge-phase-label');
   if (phaseLabelEl) phaseLabelEl.textContent = bridge.phaseLabel;
+
+  const compactParticipants = $('#scene-compact-participants');
+  if (compactParticipants) {
+    compactParticipants.textContent = model.otherSeat.isWaiting
+      ? `${model.selfSeat.name} · Čaká sa na druhú stranu`
+      : `${model.selfSeat.name} · ${model.otherSeat.displayLabel}`;
+  }
+  const compactTempDot = $('#scene-compact-temp-dot');
+  if (compactTempDot) {
+    compactTempDot.dataset.temp = tempSignal.level;
+    compactTempDot.title = tempSignal.label;
+  }
+  const compactPhase = $('#scene-compact-phase');
+  if (compactPhase) compactPhase.textContent = bridge.phaseLabel;
+  document.querySelectorAll('[data-compact-pip]').forEach((pipEl) => {
+    const step = Number(pipEl.dataset.compactPip) || 1;
+    pipEl.classList.toggle('is-lit', step <= bridge.completedStones);
+  });
 
   const nudgeBar = $('#mediator-nudge-bar');
   if (nudgeBar) {
@@ -1246,7 +1322,7 @@ function updateCooldownUI() {
     medLabel.textContent = `Mediátor (${medLeft} s)`;
   } else {
     medBtn.disabled = false;
-    medLabel.textContent = phaseCopy.mediatorCta;
+    medLabel.textContent = 'Vyvolať mediátora';
   }
 
   const coachBtn = $('#coach-button');
@@ -1956,6 +2032,7 @@ function renderMessages(newMessageId = null) {
   $('#chat-empty').hidden = renderedNodes.length > 0;
   updateChatMood();
   renderSceneStage();
+  updateEmptyStarterStrip();
 
   const unreadPill = $('#new-messages-pill');
   if (nearBottom || !newMessageId) {
@@ -2049,6 +2126,11 @@ async function openCase(caseId, user) {
   shareBarDismissed = false;
   shareBarPinnedOpen = false;
   manualChatMood = null;
+  latestRoomNotice = '';
+  setTopicInfoOpen(false);
+  setSceneStageExpanded(false);
+  const infoDot = $('#room-info-dot');
+  if (infoDot) infoDot.hidden = true;
   syncInlineShareBar();
   updateChatMood();
   clearMessage(loginError);
@@ -2285,6 +2367,11 @@ async function closeCase() {
   shareBarDismissed = false;
   shareBarPinnedOpen = false;
   manualChatMood = null;
+  latestRoomNotice = '';
+  setTopicInfoOpen(false);
+  setSceneStageExpanded(false);
+  const infoDot = $('#room-info-dot');
+  if (infoDot) infoDot.hidden = true;
   chatView.dataset.mood = 'default';
   clearTimeout(copyLabelResetTimer);
   clearTimeout(inlineCopyResetTimer);
@@ -3524,6 +3611,7 @@ $('#mediate-button').addEventListener('click', () => {
 });
 
 $('#neutrality-check-button').addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   void mediate('Skontroluj, či je doterajšie zhrnutie jednostranné, a vyvážene zachyť potreby oboch strán.');
 });
 
@@ -3550,6 +3638,7 @@ function syncPrivacyPanel() {
 }
 
 $('#privacy-button').addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   syncPrivacyPanel();
   if (!privacyDialog.open) privacyDialog.showModal();
 });
@@ -3663,7 +3752,10 @@ function updateEmptyStarterStrip() {
   const strip = $('#empty-starter-strip');
   if (!strip) return;
   const empty = !messageInput.value.trim();
-  strip.hidden = !empty || !currentCase;
+  const hasChatMessages = [...messages.values()].some(
+    (msg) => msg.message_type === 'chat' || msg.message_type === 'mediator',
+  );
+  strip.hidden = !empty || !currentCase || hasChatMessages;
 }
 
 function isIosSafari() {
@@ -3721,10 +3813,21 @@ $('#pwa-install-dismiss')?.addEventListener('click', () => {
 
 $('#reply-quote-cancel')?.addEventListener('click', clearReplyQuote);
 
-$('#topic-anchor-bar')?.addEventListener('click', (event) => {
-  const bar = event.currentTarget;
-  const expanded = bar.classList.toggle('is-expanded');
-  bar.setAttribute('aria-expanded', String(expanded));
+$('#room-info-toggle')?.addEventListener('click', () => {
+  setTopicInfoOpen(!topicInfoOpen);
+});
+
+$('#topic-anchor-close')?.addEventListener('click', () => {
+  setTopicInfoOpen(false);
+});
+
+$('#scene-compact-toggle')?.addEventListener('click', () => {
+  setSceneStageExpanded(!sceneStageExpanded);
+});
+
+$('#menu-toggle-scene')?.addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
+  setSceneStageExpanded(!sceneStageExpanded);
 });
 
 const emptyStarterStrip = $('#empty-starter-strip');
@@ -4887,6 +4990,7 @@ $('#mode-bar-coach-button')?.addEventListener('click', () => {
 });
 
 $('#crisis-card-button')?.addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   openCoachDrawer({ tab: 'consult' });
 });
 
@@ -5310,13 +5414,19 @@ if (bridgeStepsBtn) {
   });
 }
 
-$('#header-invite-button').addEventListener('click', () => {
+function triggerHeaderInvite() {
   if (shareBarPinnedOpen && !shareBarDismissed && !$('#inline-share-bar')?.hidden) {
     shareBarPinnedOpen = false;
     syncInlineShareBar();
     return;
   }
   handleInviteAction();
+}
+
+$('#header-invite-button').addEventListener('click', triggerHeaderInvite);
+$('#menu-invite-button')?.addEventListener('click', () => {
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
+  triggerHeaderInvite();
 });
 $('#scene-seat-other')?.addEventListener('click', () => {
   if (currentCase && $('#scene-seat-other')?.classList.contains('is-waiting')) {
@@ -6048,6 +6158,7 @@ function renderBlindSynthesisCard(synthesis, topic) {
 
 $('#blind-sync-button')?.addEventListener('click', async () => {
   if (!currentCase || !blindSyncDialog) return;
+  headerMoreToggle.setAttribute('aria-expanded', 'false');
   clearMessage($('#blind-sync-error'));
   const statusEl = $('#blind-sync-status');
   const resultEl = $('#blind-sync-result');
@@ -6191,7 +6302,15 @@ function closeTopChatLayer() {
     closeCoach();
     return true;
   }
-  if (!memoryPanel.hidden && window.innerWidth < 960) {
+  if (headerMoreToggle.getAttribute('aria-expanded') === 'true') {
+    headerMoreToggle.setAttribute('aria-expanded', 'false');
+    return true;
+  }
+  if (topicInfoOpen) {
+    setTopicInfoOpen(false);
+    return true;
+  }
+  if (!memoryPanel.hidden) {
     closeMemoryPanel();
     return true;
   }
@@ -6273,6 +6392,10 @@ function updateRoomSubtitle() {
   if (headerInviteBtn) {
     headerInviteBtn.hidden = !status.canInviteMore;
   }
+  const menuInviteBtn = $('#menu-invite-button');
+  if (menuInviteBtn) {
+    menuInviteBtn.hidden = !status.canInviteMore;
+  }
   renderSceneStage();
 }
 
@@ -6285,7 +6408,7 @@ function applyProMode(enabled, { announce = false } = {}) {
     toggleBtn.setAttribute('aria-pressed', String(proModeEnabled));
     const label = toggleBtn.querySelector('.pro-toggle-label');
     if (label) {
-      label.textContent = proModeEnabled ? 'Rozšírené funkcie: Zap' : 'Rozšírené funkcie: Vyp';
+      label.textContent = proModeEnabled ? '✨ Lišta 4 fáz: Zap' : '✨ Lišta 4 fáz: Vyp';
     }
   }
   const profileProToggle = $('#profile-pro-toggle');
@@ -6297,10 +6420,9 @@ function applyProMode(enabled, { announce = false } = {}) {
   updateRoomSubtitle();
   if (!proModeEnabled) {
     closeCoach();
-    closeMemoryPanel();
   }
   if (announce && currentCase) {
-    showNotice(proModeEnabled ? 'Rozšírené funkcie zapnuté.' : 'Jednoduchý režim.');
+    showNotice(proModeEnabled ? 'Lišta 4 fáz zapnutá.' : 'Lišta 4 fáz skrytá.');
   }
 }
 

@@ -406,81 +406,120 @@
             <div class="room-brand-dot" aria-hidden="true">
               <img class="brand-logo-img" src="./icons/logo-mark.png" alt="Logo Mediačný priestor" />
             </div>
-            <div class="case-details">
-              <h1 id="case-title-display"></h1>
-              <div class="case-meta-line">
-                <span id="room-participant-count" class="room-subtitle">1 účastník</span>
-                <span id="e2ee-status-badge" class="e2ee-status-badge" hidden title="Koncové šifrovanie AES-256-GCM je aktívne">🔒 E2EE</span>
-                <button id="privacy-button" class="privacy-info-button" type="button" aria-label="Informácie o súkromí v tomto rozhovore">Súkromie</button>
-                <span id="room-invited-badge" class="room-invited-badge" hidden title="Pozvánka odoslaná — čaká sa na pripojenie" aria-label="Pozvaný ďalší účastník">
-                  <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
-                    <path d="M4 16a5 5 0 0 1 10 0"/>
-                    <path d="M16 7v4M14 9h4"/>
-                  </svg>
-                  <span class="room-invited-dot" aria-hidden="true"></span>
-                  <span id="room-invited-label" class="room-invited-label">Pozvaný</span>
-                </span>
-                <span class="meta-sep pro-only" aria-hidden="true">·</span>
-                <button id="copy-invite-button" class="invite-button pro-only" type="button" title="Zobraziť zdieľací odkaz na pozvánku">
-                  <span id="case-code-badge" class="case-code"></span>
-                  <span class="invite-sep" aria-hidden="true">·</span>
-                  <span class="invite-label">Pozvať</span>
-                </button>
-                <span class="meta-sep pro-only" aria-hidden="true">·</span>
-                <span id="current-user" class="user-meta pro-only"></span>
+            <button
+              id="room-info-toggle"
+              class="case-details-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="topic-anchor-bar"
+              title="Zobraziť tému a oznámenia miestnosti"
+            >
+              <div class="case-details">
+                <div class="case-title-row">
+                  <h1 id="case-title-display"></h1>
+                  <span class="room-info-cue" aria-hidden="true">ℹ</span>
+                  <span id="room-info-dot" class="room-info-dot" hidden aria-hidden="true"></span>
+                </div>
+                <div class="case-meta-line">
+                  <span id="room-participant-count" class="room-subtitle">1 účastník</span>
+                  <span id="room-invited-badge" class="room-invited-badge" hidden title="Pozvánka odoslaná — čaká sa na pripojenie" aria-label="Pozvaný ďalší účastník">
+                    <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
+                      <path d="M4 16a5 5 0 0 1 10 0"/>
+                      <path d="M16 7v4M14 9h4"/>
+                    </svg>
+                    <span class="room-invited-dot" aria-hidden="true"></span>
+                    <span id="room-invited-label" class="room-invited-label">Pozvaný</span>
+                  </span>
+                </div>
               </div>
-            </div>
+            </button>
           </div>
 
           <div class="header-actions">
             <button id="header-invite-button" class="button button-invite" type="button">+ Pozvať</button>
-            <button id="blind-sync-button" class="button button-subtle header-blind-btn" type="button" aria-label="Kyvadlová diplomacia naslepo" title="Kyvadlová diplomacia: obaja napíšu svoj pohľad naslepo, AI ich spojí">🤝 Naslepo</button>
-            <button id="header-sound-toggle" class="button button-subtle header-sound-btn" type="button" aria-label="Stíšiť alebo zapnúť zvuky" title="Zvuky správ: Zapnuté" aria-pressed="true">🔊</button>
-            <button
-              id="chat-theme-toggle"
-              class="button button-subtle theme-toggle-btn"
-              type="button"
-              aria-label="Zmeniť tému a farbu"
-              title="Téma a farba"
-              aria-expanded="false"
-              aria-controls="theme-popover"
-            >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>
-                <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
-                <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>
-                <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
-                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/>
-              </svg>
-            </button>
             <div class="header-more">
-              <button id="header-more-toggle" class="button button-subtle header-more-toggle" type="button" aria-label="Ďalšie možnosti chatu" aria-expanded="false" aria-controls="header-more-content">⋯</button>
+              <button
+                id="header-more-toggle"
+                class="button button-subtle header-more-toggle"
+                type="button"
+                aria-label="Rozšírené funkcie"
+                aria-expanded="false"
+                aria-controls="header-more-content"
+              >
+                <span aria-hidden="true">⚙</span>
+                <span>Rozšírené</span>
+              </button>
               <div id="header-more-content" class="header-more-content">
-                <div id="pace-indicator" class="pace-status pro-only" data-pace="calm" role="status">
+                <p class="menu-section-title">Mediácia &amp; prehľad</p>
+                <div id="pace-indicator" class="pace-status" data-pace="calm" role="status">
                   <span class="pace-caption">Tempo</span>
                   <strong id="tension-label">Pokojné tempo</strong>
                 </div>
-                <button id="pro-mode-toggle" class="button button-subtle menu-pro-toggle" type="button" aria-pressed="false" title="Prepnúť pokročilé funkcie PRO (AI Mediátor, Pamäť, Dohody, Kouč)">
-                  <span class="pro-toggle-label">Rozšírené funkcie: Vyp</span>
+                <button id="menu-toggle-scene" class="button button-subtle" type="button" aria-expanded="false" aria-controls="mediation-scene-stage">🌉 Kruh porozumenia: Zobraziť</button>
+                <button id="memory-button" class="button button-subtle" type="button" aria-expanded="false" aria-controls="memory-panel">🧠 Pamäť prípadu &amp; Dohody</button>
+                <button id="blind-sync-button" class="button button-subtle" type="button" aria-label="Kyvadlová diplomacia naslepo" title="Kyvadlová diplomacia: obaja napíšu svoj pohľad naslepo, AI ich spojí">🤝 Kyvadlová diplomacia (Naslepo)</button>
+                <button id="neutrality-check-button" class="button button-subtle" type="button" aria-label="Požiadať AI mediátora o kontrolu nestrannosti">⚖️ Skontrolovať nestrannosť</button>
+                <div class="menu-select-row">
+                  <label for="mediator-mode-select">Režim mediátora</label>
+                  <select id="mediator-mode-select" aria-label="Režim mediátora">
+                    <option value="auto" selected>Auto</option>
+                    <option value="facilitate">Facilitovať</option>
+                    <option value="reframe">Preformulovať</option>
+                    <option value="needs">Potreby</option>
+                    <option value="reality_check">Reality Check</option>
+                    <option value="agreement">Dohoda</option>
+                  </select>
+                </div>
+                <button id="timeout-button" class="button button-subtle" type="button">⏸️ Chvíľa pre seba (Pauza)</button>
+                <button id="menu-analyze-button" class="button button-subtle" type="button">📋 Analyzovať skopírovaný chat</button>
+                <button id="export-button" class="button button-subtle" type="button" aria-label="Exportovať zápis" title="Exportovať zápis">📄 Zápisnica &amp; Export</button>
+
+                <p class="menu-section-title">Miestnosť &amp; vzhľad</p>
+                <button id="menu-invite-button" class="button button-subtle" type="button">➕ Pozvať ďalšieho účastníka</button>
+                <button
+                  id="chat-theme-toggle"
+                  class="button button-subtle theme-toggle-btn"
+                  type="button"
+                  aria-label="Zmeniť tému a farbu"
+                  title="Téma a farba"
+                  aria-expanded="false"
+                  aria-controls="theme-popover"
+                >🎨 Vzhľad a farby</button>
+                <button id="header-sound-toggle" class="button button-subtle" type="button" aria-label="Stíšiť alebo zapnúť zvuky" title="Zvuky správ: Zapnuté" aria-pressed="true">🔊 Zvuky správ: Zap</button>
+                <button id="privacy-button" class="button button-subtle" type="button" aria-label="Informácie o súkromí v tomto rozhovore">🔒 Súkromie a šifrovanie</button>
+                <button id="toggle-perimeter-stickers" class="button button-subtle" type="button" aria-pressed="false">🏷️ Nálepky okolo: Vyp</button>
+                <button id="pro-mode-toggle" class="button button-subtle menu-pro-toggle" type="button" aria-pressed="false" title="Zobraziť alebo skryť hornú lištu 4 fáz">
+                  <span class="pro-toggle-label">✨ Lišta 4 fáz: Vyp</span>
                 </button>
-                <button id="memory-button" class="button button-subtle pro-only" type="button" aria-expanded="false" aria-controls="memory-panel">Pamäť prípadu</button>
-                <button id="timeout-button" class="button button-subtle pro-only" type="button">Pauza</button>
-                <button id="toggle-perimeter-stickers" class="button button-subtle" type="button" aria-pressed="true">Nálepky okolo: Zap</button>
-                <button id="menu-analyze-button" class="button button-subtle pro-only" type="button">Analyzovať skopírovaný chat</button>
-                <button id="export-button" class="button button-subtle pro-only" type="button" aria-label="Exportovať zápis" title="Exportovať zápis">Zápisnica</button>
-                <button id="delete-case-button" class="button button-subtle button-danger-subtle pro-only" type="button" aria-label="Opustiť miestnosť natrvalo" title="Natrvalo zmazať miestnosť">Zmazať miestnosť</button>
-                <button id="logout-button" class="button button-subtle" type="button" aria-label="Zavrieť náhľad" title="Späť na zoznam chatov">Zavrieť náhľad</button>
+
+                <p class="menu-section-title">Bezpečie &amp; správa</p>
+                <button id="crisis-card-button" class="button button-subtle" type="button" title="Tiesňová karta a súkromná podpora">🆘 Krízová pomoc (112)</button>
+                <button id="delete-case-button" class="button button-subtle button-danger-subtle" type="button" aria-label="Opustiť miestnosť natrvalo" title="Natrvalo zmazať miestnosť">🗑️ Zmazať miestnosť</button>
+                <button id="logout-button" class="button button-subtle" type="button" aria-label="Zavrieť náhľad" title="Späť na zoznam chatov">← Zavrieť rozhovor</button>
               </div>
             </div>
           </div>
         </header>
 
-        <button id="topic-anchor-bar" class="topic-anchor-bar" type="button" aria-expanded="false" hidden>
-          <span class="topic-anchor-label">Téma:</span>
-          <span id="topic-anchor-text" class="topic-anchor-text"></span>
-          <span id="topic-anchor-members" class="topic-anchor-members"></span>
-        </button>
+        <div id="topic-anchor-bar" class="topic-anchor-bar" role="region" aria-label="Informácie a oznámenia miestnosti" hidden>
+          <div class="topic-anchor-main">
+            <div class="topic-anchor-row">
+              <span class="topic-anchor-label">Téma:</span>
+              <span id="topic-anchor-text" class="topic-anchor-text"></span>
+              <span id="topic-anchor-members" class="topic-anchor-members"></span>
+              <span id="e2ee-status-badge" class="e2ee-status-badge" hidden title="Koncové šifrovanie AES-256-GCM je aktívne">🔒 E2EE</span>
+              <span id="current-user" class="user-meta"></span>
+              <button id="copy-invite-button" class="invite-button" type="button" title="Zobraziť zdieľací odkaz na pozvánku">
+                <span id="case-code-badge" class="case-code"></span>
+                <span class="invite-sep" aria-hidden="true">·</span>
+                <span class="invite-label">Pozvať</span>
+              </button>
+            </div>
+            <p id="topic-anchor-notice" class="topic-anchor-notice" hidden></p>
+          </div>
+          <button id="topic-anchor-close" class="icon-button button-sm" type="button" aria-label="Skryť oznámenia a informácie miestnosti">×</button>
+        </div>
 
         <div id="offline-status-banner" class="offline-status-banner" role="status" hidden>
           <span id="offline-status-copy">📡 Ste offline. Správy neboli odoslané; rozpísaný text zostáva v poli správy.</span>
@@ -554,7 +593,20 @@
             </div>
           </div>
 
-          <section id="mediation-scene-stage" class="mediation-scene-stage" aria-label="Kruh porozumenia">
+          <div id="scene-compact-bar" class="scene-compact-bar" aria-label="Prehľad mosta k dohode">
+            <span id="scene-compact-temp-dot" class="scene-temp-dot" data-temp="green" title="Konštruktívny tón" aria-hidden="true"></span>
+            <span id="scene-compact-participants" class="scene-compact-participants">Čaká sa na druhú stranu</span>
+            <div class="scene-compact-pips" aria-hidden="true">
+              <span class="bridge-stone-pip is-lit" data-compact-pip="1"></span>
+              <span class="bridge-stone-pip" data-compact-pip="2"></span>
+              <span class="bridge-stone-pip" data-compact-pip="3"></span>
+              <span class="bridge-stone-pip" data-compact-pip="4"></span>
+            </div>
+            <span id="scene-compact-phase" class="scene-compact-phase">1. Pohľady</span>
+            <button id="scene-compact-toggle" class="scene-compact-toggle" type="button" aria-expanded="false" aria-controls="mediation-scene-stage">Kruh ▾</button>
+          </div>
+
+          <section id="mediation-scene-stage" class="mediation-scene-stage" aria-label="Kruh porozumenia" hidden>
             <svg class="scene-bridge-svg" viewBox="0 0 360 116" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <radialGradient id="sceneCenterGlow" cx="50%" cy="46%" r="48%">
@@ -874,29 +926,9 @@
               <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M10 2l1.6 4.4L16 8l-4.4 1.6L10 14l-1.6-4.4L4 8l4.4-1.6L10 2Z"/>
               </svg>
-              <span class="mediator-label">Zavolať mediátora</span>
+              <span class="mediator-label">Vyvolať mediátora</span>
             </button>
-            <button id="neutrality-check-button" class="button button-quiet neutrality-check-button" type="button" aria-label="Požiadať AI mediátora o kontrolu nestrannosti">Skontrolovať nestrannosť</button>
-            <div class="mediator-tools">
-              <label class="sr-only" for="mediator-mode-select">Režim mediátora</label>
-              <select id="mediator-mode-select" aria-label="Režim mediátora">
-                <option value="auto" selected>Režim: Auto</option>
-                <option value="facilitate">Facilitovať</option>
-                <option value="reframe">Preformulovať</option>
-                <option value="needs">Potreby</option>
-                <option value="reality_check">Reality Check</option>
-                <option value="agreement">Dohoda</option>
-              </select>
-            </div>
             <button id="coach-button" class="button button-quiet" type="button"><span class="coach-label">Kouč</span></button>
-          </div>
-          <div class="dock-safety-footer">
-            <button id="crisis-card-button" class="button-sos-subtle" type="button" title="Tiesňová karta a súkromná podpora">
-              <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 3v2M4.5 5.5l1.4 1.4M15.5 5.5l-1.4 1.4M6 14h8a1 1 0 0 1 1 1v2H5v-2a1 1 0 0 1 1-1Zm1 0v-3a3 3 0 1 1 6 0v3"/>
-              </svg>
-              <span>SOS · Krízová pomoc</span>
-            </button>
           </div>
         </footer>
         </div>

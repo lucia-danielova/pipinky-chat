@@ -5,11 +5,25 @@ test('demo guide, privacy explanation, and neutrality check work without signing
   await page.getByRole('button', { name: /Vyskúšať ukážkový rozhovor bez prihlásenia/ }).click();
 
   await expect(page.getByRole('status').filter({ hasText: 'Ukážkový režim nanečisto' })).toBeVisible();
+  await expect(page.locator('#mediate-button')).toContainText('Vyvolať mediátora');
+  await expect(page.locator('#topic-anchor-bar')).toBeHidden();
+  await page.locator('#room-info-toggle').click();
+  await expect(page.locator('#topic-anchor-bar')).toBeVisible();
+  await page.locator('#topic-anchor-close').click();
+  await expect(page.locator('#topic-anchor-bar')).toBeHidden();
+
+  await expect(page.locator('#mediation-scene-stage')).toBeHidden();
+  await page.locator('#scene-compact-toggle').click();
+  await expect(page.locator('#mediation-scene-stage')).toBeVisible();
+  await page.locator('#scene-compact-toggle').click();
+  await expect(page.locator('#mediation-scene-stage')).toBeHidden();
+
   await page.context().setOffline(true);
   await expect(page.getByText(/Ste offline\. Správy neboli odoslané/)).toBeVisible();
   await page.context().setOffline(false);
   await expect(page.locator('#offline-status-banner')).toBeHidden();
 
+  await page.getByRole('button', { name: 'Rozšírené funkcie' }).click();
   await page.getByRole('button', { name: 'Informácie o súkromí v tomto rozhovore' }).click();
   await expect(page.getByRole('dialog', { name: 'Súkromie a spracovanie údajov' })).toBeVisible();
   await expect(page.getByText('Odpovede mediátora v deme sú nasimulované v zariadení')).toBeVisible();
@@ -24,6 +38,7 @@ test('demo guide, privacy explanation, and neutrality check work without signing
   await expect(page.getByRole('dialog', { name: '3. Súkromie a prestávka' })).toBeVisible();
   await page.getByRole('button', { name: 'Hotovo' }).click();
 
+  await page.getByRole('button', { name: 'Rozšírené funkcie' }).click();
   await page.getByRole('button', { name: 'Požiadať AI mediátora o kontrolu nestrannosti' }).click();
   await expect(page.getByText(/chcem zostať úplne nestranný/i)).toBeVisible();
 });
