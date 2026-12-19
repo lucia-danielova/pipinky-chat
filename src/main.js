@@ -60,6 +60,7 @@ import {
 import {
   buildDemoMediatorReply,
   buildDemoPartnerReply,
+  buildDemoTranscriptAnalysis,
   createDemoScenario,
   softenDemoDraft,
 } from './demo-mode.js';
@@ -103,6 +104,7 @@ import {
   detectActivePause,
   detectClientCrisisSignal,
   formatCharCounter,
+  formatPauseAnnouncement,
   formatPauseMinutesSk,
   formatPhaseDividerLabel,
   formatRoomCodeInput,
@@ -1612,6 +1614,14 @@ function addAgreementControls(article, agreementId) {
         item.disabled = true;
       });
       clearMessage(chatError);
+      if (isDemoMode) {
+        const result = voteDemoAgreement(agreement, accept);
+        if (result.error) {
+          showError(chatError, result.error);
+          renderMessages();
+        }
+        return;
+      }
       const { data, error } = await supabase.rpc('respond_to_agreement', {
         p_case_id: currentCase?.id,
         p_agreement_id: agreementId,
@@ -2593,6 +2603,102 @@ async function closeCase() {
   switchTab('chats');
   renderRecentCases();
   await stopping;
+}
+
+function pushDemoMessage(partial) {
+  const id = ++demoNextMessageId;
+  const message = {
+    id,
+    case_id: currentCase.id,
+    sender_id: null,
+    sender_name: 'Systém',
+    message: '',
+    is_mediator: false,
+    message_type: 'system',
+    structured_data: null,
+    agreement_id: null,
+    created_at: new Date().toISOString(),
+    ...partial,
+  };
+  messages.set(String(id), message);
+  return message;
+}
+
+function proposeDemoAgreement(text) {
+  const name = currentParticipant || 'Lucia';
+  const agreementId = `demo-ag-${demoNextMessageId + 1}`;
+  const agreement = {
+    id: agreementId,
+    case_id: currentCase.id,
+    proposal_text: text,
+    accepted_by: [name],
+    status: 'pending',
+    created_at: new Date().toISOString(),
+  };
+  agreements.set(agreementId, agreement);
+  pushDemoMessage({
+    sender_name: name,
+    message: `${name} navrhuje dohodu na spoločné posúdenie.`,
+    message_type: 'agreement',
+    agreement_id: agreementId,
+  });
+  if (currentCase.phase !== 'resolved') {
+    currentCase = { ...currentCase, phase: 'compromise' };
+  }
+  renderCase(currentCase);
+  renderMessages(String(demoNextMessageId));
+  return agreement;
+}
+
+function voteDemoAgreement(agreement, accept) {
+  if (!agreement || agreement.status !== 'pending') {
+    return { error: new Error('Dohoda už nie je otvorená na hlasovanie.') };
+  }
+  const name = currentParticipant || 'Lucia';
+  const acceptedBy = Array.isArray(agreement.accepted_by) ? [...agreement.accepted_by] : [];
+  let status = 'pending';
+  if (accept) {
+    if (!acceptedBy.includes(name)) acceptedBy.push(name);
+    const required = (currentCase?.participants || []).filter(Boolean);
+    if (required.length > 0 && required.every((participant) => acceptedBy.includes(participant))) {
+      status = 'accepted';
+    }
+  } else {
+    status = 'rejected';
+  }
+  const next = { ...agreement, accepted_by: acceptedBy, status };
+  agreements.set(agreement.id, next);
+  if (status === 'accepted') {
+    currentCase = { ...currentCase, phase: 'resolved', pace_status: 'calm' };
+    renderCase(currentCase);
+    void openClosureRitual(next);
+  }
+  renderMessages();
+  renderMemoryPanel();
+  renderCoachAgreements();
+  return { data: next };
+}
+
+function demoExportCaseData() {
+  return {
+    title: currentCase.title,
+    case_code: currentCase.case_code,
+    participants: currentCase.participants,
+    case_memory: currentCase.case_memory,
+  };
+}
+
+function demoExportMessages() {
+  return [...messages.values()]
+    .filter((item) => item.case_id === currentCase.id)
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .map((item) => ({
+      id: item.id,
+      sender_name: item.sender_name,
+      message: item.message,
+      created_at: item.created_at,
+      structured_data: item.structured_data,
+    }));
 }
 
 function startDemoMode() {
@@ -5189,14 +5295,14 @@ async function runPrivateCoach(draftTextInput, mode = 'reframe') {
   }
   coachUse.hidden = true;
   coachSuggestion = '';
-  if (isDemoMode) {
-    coachSuggestion = softenDemoDraft(draft);
-    coachResult.textContent = `Pokojnejší návrh (ukážka):\n\n${coachSuggestion}`;
-    coachUse.hidden = !coachSuggestion;
-    return;
-  }
-  coachResult.textContent = 'Kouč premýšľa nad vašou správou…';
+  if (!isDemoMode) coachResult.textContent = 'Kouč premýšľa nad vašou správou…';
   try {
+    if (isDemoMode) {
+      coachSuggestion = softenDemoDraft(draft);
+      coachResult.textContent = `Pokojnejší návrh (ukážka):\n\n${coachSuggestion}`;
+      coachUse.hidden = !coachSuggestion;
+      return;
+    }
     const data = await invokeMediator({
       caseId: currentCase.id,
       action: 'private_coach',
@@ -5427,6 +5533,12 @@ $('#agreement-form').addEventListener('submit', async (event) => {
   button.disabled = true;
   clearMessage($('#agreement-error'));
   try {
+    if (isDemoMode) {
+      proposeDemoAgreement(text);
+      agreementDialog.close();
+      showNotice('Váš návrh dohody bol pridaný na spoločné hlasovanie.');
+      return;
+    }
     const { data, error } = await supabase.rpc('propose_agreement', {
       p_case_id: currentCase.id,
       p_proposal_text: text,
@@ -5647,6 +5759,12 @@ function openInviteDialog() {
 
 function handleInviteAction() {
   if (!currentCase) return;
+  if (isDemoMode) {
+    if (!casePassword) casePassword = 'ukazka';
+    openInviteDialog();
+    showNotice('V ukážke je odkaz len na skúšku — neotvorí skutočný rozhovor.');
+    return;
+  }
   if (!casePassword) {
     openInviteDialog();
     return;
@@ -5937,6 +6055,16 @@ $('#timeout-notify').addEventListener('click', async () => {
   const button = $('#timeout-notify');
   button.disabled = true;
   try {
+    if (isDemoMode) {
+      pushDemoMessage({
+        message: formatPauseAnnouncement(currentParticipant || 'Lucia', selectedPauseMinutes),
+      });
+      pauseAnnounced = true;
+      button.textContent = 'Prestávka bola oznámená';
+      $('#timeout-hint').textContent = 'Ostatní účastníci v rozhovore vedia, že si dávate krátku pauzu.';
+      renderMessages(String(demoNextMessageId));
+      return;
+    }
     const { error } = await supabase.rpc('announce_pause', {
       p_case_id: currentCase.id,
       p_minutes: selectedPauseMinutes,
@@ -6258,6 +6386,26 @@ async function runExport(format) {
   });
   clearMessage(chatError);
   try {
+    if (isDemoMode) {
+      const caseData = demoExportCaseData();
+      const allMessages = demoExportMessages();
+      const confirmedAgreements = [...agreements.values()].filter((item) => item.status === 'accepted');
+      exportDialog.close();
+      if (format === 'pdf') {
+        await printMinutesAsPdf(caseData, allMessages, confirmedAgreements);
+        showNotice('Otvoril sa dialóg tlače — zvoľte „Uložiť ako PDF“.');
+      } else {
+        const minutes = await createMinutes(caseData, allMessages, confirmedAgreements);
+        const url = URL.createObjectURL(new Blob([minutes], { type: 'text/markdown;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `Zapisnica-${caseData.case_code}.md`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showNotice('Zápisnica v Markdown formáte bola stiahnutá.');
+      }
+      return;
+    }
     const [caseResponse, allMessages, confirmedAgreements] = await Promise.all([
       supabase
         .from('conflict_cases')
@@ -6661,6 +6809,12 @@ $('#delete-confirm').addEventListener('click', async () => {
   button.disabled = true;
   clearMessage($('#delete-error'));
   try {
+    if (isDemoMode) {
+      deleteDialog.close();
+      await closeCase();
+      showError(loginError, new Error('Ukážkový rozhovor bol ukončený. Nič sa neukladalo.'));
+      return;
+    }
     const { error } = await supabase.rpc('delete_conflict_case', { p_case_id: caseId });
     if (error) throw error;
     removeRecentCase(caseId);
@@ -7051,6 +7205,10 @@ $('#analyze-form')?.addEventListener('submit', async (event) => {
   const originalLabel = submitBtn.textContent;
   submitBtn.textContent = 'Analyzujem rozhovor…';
   try {
+    if (isDemoMode) {
+      renderTranscriptAnalysis(buildDemoTranscriptAnalysis(transcriptText));
+      return;
+    }
     const data = await invokeMediator({
       action: 'analyze_transcript',
       transcriptText,

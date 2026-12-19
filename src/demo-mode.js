@@ -1,3 +1,5 @@
+import { detectClientCrisisSignal } from './conflict-tools.js';
+
 export function createDemoScenario() {
   const now = Date.now();
   const demoCase = {
@@ -190,6 +192,30 @@ export function buildDemoMediatorReply({ mode = 'auto', userQuestion = '', curre
         'Navrhujem skúsiť na tento týždeň striedanie varenia a upratovania po dňoch. Ako ti to znie?',
       safety_alert: false,
     },
+  };
+}
+
+export function buildDemoTranscriptAnalysis(transcript) {
+  const text = String(transcript || '').trim();
+  const crisis = detectClientCrisisSignal(text);
+  const plain = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const sharp = /(nikdy|vzdy|vina|klame|vycit|obvin)/i.test(plain);
+  return {
+    summary: crisis.triggered
+      ? 'V úryvku je signál ohrozenia. Mediácia sa v takom prípade zastaví a má prednosť bezpečie.'
+      : sharp
+        ? 'V úryvku je cítiť napätie a vzájomné obviňovanie. Obe strany potrebujú spomaliť a pomenovať, čo im chýba, bez útoku.'
+        : 'V úryvku je priestor na pokojnejší rozhovor. Dá sa z neho vytiahnuť spoločný cieľ a jeden malý konkrétny krok.',
+    safety_alert: crisis.triggered,
+    detected_patterns: sharp ? ['Obviňovanie a obrana'] : ['Hľadanie dohody'],
+    participant_perspectives: [
+      { name: 'Prvá strana', underlying_need: 'Byť vypočutá a mať férový podiel na riešení' },
+      { name: 'Druhá strana', underlying_need: 'Pokoj, rešpekt a jasný plán bez tlaku' },
+    ],
+    suggested_reframe:
+      'Chcem, aby sme si najprv povedali, čo každý z nás teraz potrebuje, a potom si dohodli jeden konkrétny krok na tento týždeň.',
+    agreement_proposal:
+      '1. Najbližších 20 minút hovoríme bez výčitiek.\n2. Vyberieme jednu konkrétnu úlohu, ktorú si rozdelíme.\n3. V nedeľu si povieme, či nám to funguje.',
   };
 }
 
