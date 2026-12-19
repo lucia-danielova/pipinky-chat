@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildDemoMediatorReply,
   buildDemoPartnerReply,
+  buildDemoTranscriptAnalysis,
   createDemoScenario,
   softenDemoDraft,
 } from '../src/demo-mode.js';
@@ -48,4 +49,15 @@ test('buildDemoMediatorReply advances bridge phases and handles neutrality check
 test('buildDemoPartnerReply responds calmly to user messages', () => {
   assert.ok(buildDemoPartnerReply('Navrhujem dohodu na tento týždeň.').includes('Ďakujem'));
   assert.ok(buildDemoPartnerReply('Som unavená.').includes('Chápem'));
+});
+
+test('buildDemoTranscriptAnalysis stays local and flags crisis language', () => {
+  const calm = buildDemoTranscriptAnalysis('Peter: Poďme si rozdeliť varenie.\nLucia: Súhlasím, v nedeľu si to zhrnieme.');
+  assert.equal(calm.safety_alert, false);
+  assert.ok(calm.summary.includes('pokojnejší'));
+  assert.ok(calm.suggested_reframe.length > 20);
+
+  const crisis = buildDemoTranscriptAnalysis('Vyhráža sa mi a bojím sa o život.');
+  assert.equal(crisis.safety_alert, true);
+  assert.ok(crisis.summary.includes('ohrozenia'));
 });
