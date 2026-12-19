@@ -1946,7 +1946,7 @@ input::placeholder, textarea::placeholder { color: #9c8f97; }
   bottom: calc(100% + 10px);
   left: 28px;
   z-index: 6;
-  max-height: min(76vh, 600px);
+  max-height: min(48dvh, 520px, calc(100dvh - 390px));
   padding: 20px 22px 22px;
   overflow-y: auto;
   display: grid;
@@ -1959,7 +1959,7 @@ input::placeholder, textarea::placeholder { color: #9c8f97; }
   box-shadow: 0 26px 68px rgba(30, 21, 27, 0.2);
   animation: coachSlideIn 0.24s var(--ease-out) both;
 }
-.drawer-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.drawer-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: inherit; }
 .drawer-title-group { display: flex; align-items: center; gap: 11px; }
 .drawer-header h2 { font-family: var(--font-display); font-size: 20px; font-weight: 600; }
 .privacy-note { margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 500; }
@@ -2431,6 +2431,6 @@ input::placeholder, textarea::placeholder { color: #9c8f97; }
   .neutrality-check-button { flex: 1 1 100%; }
   .mediator-tools { display: none; }
   .chat-dock:has(#message-input:focus) .mediator-actions { display: none; }
-  .coach-drawer { right: 10px; left: 10px; padding: 15px; max-height: 78vh; border-radius: 22px; }
+  .coach-drawer { right: 10px; left: 10px; padding: 15px; max-height: min(46dvh, calc(100dvh - 400px)); border-radius: 22px; }
   .coach-direct-form { flex-direction: column; }
 }

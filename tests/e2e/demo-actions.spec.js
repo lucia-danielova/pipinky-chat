@@ -123,6 +123,17 @@ test('privacy page is reachable', async ({ page }) => {
   await expect(page.getByRole('heading').first()).toBeVisible();
 });
 
+test('coach close stays reachable on a short desktop window', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await startDemo(page);
+  await page.locator('#message-input').fill('Cítim sa preťažená a potrebujem pokoj.');
+  await page.locator('#message-input').blur();
+  await page.locator('#coach-button').click();
+  await expect(page.locator('#coach-result')).toContainText('ukážka');
+  await page.locator('#coach-close').click();
+  await expect(page.locator('#coach-drawer')).toBeHidden();
+});
+
 test('demo layout fits a phone width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await startDemo(page);
